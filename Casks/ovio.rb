@@ -1,12 +1,12 @@
 cask "ovio" do
-  version "1.4.11"
+  version "1.4.12"
 
   on_arm do
-    sha256 "43bb25e70cec6cc1fdc1a477424759f8ee5cd41d7b6ead1e6f1adb99c3d951db"
+    sha256 "eda9bbe5b7efca8d507ecd423602d6478d3e2a19368ea16cf08d3df7a0eb6531"
     url "https://github.com/pulakit001/ovio/releases/download/v#{version}/Ovio-mac-arm64.dmg"
   end
   on_intel do
-    sha256 "5e8c1d392f754f88121603261b89092530f0224cda659d17460fbb1566019259"
+    sha256 "9e0be0e39ff6db5b4071ca4f1c78ed1c34b5d2430b033a8223fee4af47e49ce1"
     url "https://github.com/pulakit001/ovio/releases/download/v#{version}/Ovio-mac-x64.dmg"
   end
 
