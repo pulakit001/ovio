@@ -44,6 +44,10 @@ const DEFAULT_SETTINGS = {
   },
   // Bump when the legal text changes so users can be re-notified.
   legalVersion: 1,
+  // Anonymous launch ping (random install id + version + OS). Settings →
+  // Privacy turns it off.
+  usageStats: true,
+  installId: "",
 };
 
 // ---------------------------------------------------------------------------

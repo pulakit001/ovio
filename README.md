@@ -101,15 +101,18 @@ Recordings live in projects, and projects hold folders. The General Folder is th
 
 - Audio and transcripts are handled by a program on your own computer. They are never uploaded.
 - Recordings, notes and files stay in the app's data folder.
-- There is no account and no tracking.
+- There is no account.
 
-Ovio makes only three kinds of network request:
+Ovio makes only four kinds of network request:
 
 | What | When |
 |---|---|
 | Downloading speech and notes models from Hugging Face | Once, when you choose to download them |
 | Checking GitHub for updates | While the app runs |
 | Sending your transcript to OpenRouter | Only if you pick cloud notes and add your own key |
+| One anonymous launch ping | At launch, unless you turn it off |
+
+The launch ping carries a random install id, the app version and your OS, so the project can count how many people use Ovio. It never includes transcripts, file names, project names or anything about what you recorded. Turn it off in Settings, under Privacy.
 
 Use a local notes model and skip the OpenRouter key if you want nothing to leave your laptop.
 

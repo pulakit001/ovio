@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, session, dialog, shell, Menu, nativeTheme }
 const path = require("path");
 const fs = require("fs");
 const { registerSettingsIpc, loadSettings, persistSettings } = require("./settings.cjs");
+const { trackLaunch } = require("./telemetry.cjs");
 const parakeet = require("./parakeet.cjs");
 const localLlm = require("./local-llm.cjs");
 const { startUpdater, stopUpdater } = require("./updater.cjs");
@@ -245,6 +246,8 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  // Anonymous usage ping (Settings → Privacy). Never blocks startup.
+  trackLaunch();
   // ---------------- Vault: per-folder file attachments ----------------
   // Files the user attaches to a subfolder are copied into the app's userData
   // directory (files/<folderId>/<id>-<name>) so they survive the original

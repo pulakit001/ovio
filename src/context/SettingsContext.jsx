@@ -49,6 +49,7 @@ export function SettingsProvider({ children }) {
           legalVersion: s.legalVersion || 1,
           userName: s.userName || "",
           tourComplete: !!s.tourComplete,
+          usageStats: s.usageStats !== false,
         });
         setActualKeys({
           openrouterKeys: plain.openrouterKeys || [],
@@ -62,6 +63,7 @@ export function SettingsProvider({ children }) {
           openrouterKeys: [],
           aiProvider: "cloud",
           localLlmModel: "qwen2.5-3b",
+          usageStats: true,
         });
       }
     } catch (e) {
@@ -73,6 +75,7 @@ export function SettingsProvider({ children }) {
         openrouterKeys: [],
         aiProvider: "cloud",
         localLlmModel: "qwen2.5-3b",
+        usageStats: true,
       });
     } finally {
       setLoading(false);

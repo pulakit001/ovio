@@ -235,6 +235,9 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
   const [behaviorSaved, setBehaviorSaved] = useState(false);
   // Legal (Terms & Conditions) modal.
   const [legalOpen, setLegalOpen] = useState(false);
+  // Anonymous launch ping (Privacy).
+  const [usageStats, setUsageStats] = useState(ctxSettings?.usageStats !== false);
+  useEffect(() => { setUsageStats(ctxSettings?.usageStats !== false); }, [ctxSettings?.usageStats]);
 
   const saveBehavior = async (next) => {
     setBehavior(next);
@@ -246,6 +249,13 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
     } catch {
       /* surfaced by the save button state */
     }
+  };
+
+  const saveUsageStats = async (on) => {
+    setUsageStats(on);
+    try {
+      await updateSettings({ usageStats: on });
+    } catch {}
   };
 
   const saveAnimations = async (level) => {
@@ -690,7 +700,24 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
           )}
         </Group>
 
-        {/* ===== 8 · Legal ===== */}
+        {/* ===== 8 · Privacy ===== */}
+        <Group label="Privacy">
+          <Row
+            title="Anonymous usage stats"
+            sub="One ping at launch: a random install id, the app version and your OS. No transcripts, files, project names or account data. Off means Ovio sends nothing."
+            onClick={() => saveUsageStats(!usageStats)}
+            last
+          >
+            <div style={{
+              width: 26, height: 16, borderRadius: 8, position: "relative", flexShrink: 0,
+              background: usageStats ? COLORS.text : COLORS.borderStrong, transition: "background 150ms ease",
+            }}>
+              <div style={{ position: "absolute", top: 2, width: 12, height: 12, borderRadius: 999, background: "#fff", left: usageStats ? 12 : 2, transition: "left 150ms ease" }} />
+            </div>
+          </Row>
+        </Group>
+
+        {/* ===== 9 · Legal ===== */}
         <Group label="Legal">
           <Row
             title="Terms of Service & Conditions"

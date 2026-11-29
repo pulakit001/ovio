@@ -13,3 +13,6 @@ models
 # private landing page workspace — local only, never published
 landing/
 .data-recovery/
+
+# admin token for the usage dashboard (local only)
+stats/.admin-token
