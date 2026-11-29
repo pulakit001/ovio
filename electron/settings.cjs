@@ -141,6 +141,7 @@ let cache = null;
 function writeSettings(settings) {
   cache = settings;
   try {
+    fs.mkdirSync(path.dirname(SETTINGS_FILE()), { recursive: true });
     fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2), "utf8");
     return { ok: true };
   } catch (err) {
