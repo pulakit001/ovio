@@ -5,12 +5,16 @@
 //
 //   • In the installed Android app (Capacitor WebView) there is no Web Speech
 //     API, so we call Android's own SpeechRecognizer through the
-//     @capacitor-community/speech-recognition plugin. The plugin streams
-//     partial text; this module turns those partials into finished lines.
-//   • In a normal browser the Web Speech API is used directly (Chrome on
-//     Android, Safari on iOS).
+//     @capacitor-community/speech-recognition plugin.
+//   • In a normal browser the Web Speech API is used directly.
 //
-// Either way the speech runs on the device. No model download, no server.
+// Android notes that shaped this file:
+//   – With partialResults on, the plugin resolves start() at once. A later
+//     recognition error then has no way to reach JavaScript (the call is
+//     already resolved and the plugin sends no error event). So the app needs
+//     its own watchdog, and a manual "system dictation" fallback.
+//   – onEndOfSpeech fires before onResults. Restarting on that event destroys
+//     the recognizer and loses the sentence. Restarts are therefore delayed.
 
 const WebRecognition =
   typeof window !== "undefined" &&
@@ -46,12 +50,17 @@ export const LANGUAGES = [
 
 // ---------- Android speech service (installed app) ----------
 
-function createNativeDictation({ lang, onFinal, onInterim, onError, onState }) {
+const RESTART_DELAY_MS = 900;
+
+function createNativeDictation({ lang, onFinal, onInterim, onError, onState, onLog }) {
+  const log = (message) => onLog?.(message);
+  let plugin = null;
   let partialListener = null;
   let stateListener = null;
   let current = "";
   let stopped = false;
-  let restarting = false;
+  let restartTimer = null;
+  let anyText = false;
 
   const commit = () => {
     const text = current.trim();
@@ -60,87 +69,141 @@ function createNativeDictation({ lang, onFinal, onInterim, onError, onState }) {
     if (text) onFinal?.(text);
   };
 
-  const listen = async () => {
-    const SpeechRecognition = await nativePlugin();
-    partialListener = await SpeechRecognition.addListener("partialResults", (data) => {
-      const text = String(data?.matches?.[0] || "").trim();
-      if (!text) return;
-      // A partial that does not extend the previous one means the speaker
-      // paused: the old line is finished, the new one starts.
-      if (current && !text.startsWith(current)) {
-        commit();
-      }
-      current = text;
-      onInterim?.(text);
-    });
+  const begin = async () => {
+    try {
+      await plugin.start({
+        language: lang,
+        maxResults: 1,
+        partialResults: true,
+        popup: false,
+      });
+      log("Listening. Speak now.");
+    } catch (error) {
+      const message = error?.message || "The speech service refused to start.";
+      log(`Start failed: ${message}`);
+      onError?.(message);
+      onState?.("stopped");
+    }
+  };
 
-    stateListener = await SpeechRecognition.addListener("listeningState", async (data) => {
-      // Android ends the recognizer after each utterance. Start it again while
-      // the user still wants to record.
-      if (data?.status === "stopped" && !stopped && !restarting) {
-        restarting = true;
-        try {
-          current = "";
-          await SpeechRecognition.start({
-            language: lang,
-            maxResults: 1,
-            partialResults: true,
-            popup: false,
-          });
-        } catch {
-          /* the permission or the service went away; stop cleanly */
-        } finally {
-          restarting = false;
-        }
-      }
-    });
-
-    await SpeechRecognition.start({
-      language: lang,
-      maxResults: 1,
-      partialResults: true,
-      popup: false,
-    });
-    onState?.("listening");
+  // Android ends the recognizer at every pause. Wait for the final result
+  // first, then start again. A delayed restart cannot destroy the recognizer
+  // that still has the sentence in hand.
+  const scheduleRestart = () => {
+    if (stopped || restartTimer) return;
+    restartTimer = setTimeout(async () => {
+      restartTimer = null;
+      if (stopped) return;
+      try {
+        const { listening } = await plugin.isListening();
+        if (listening) return;
+      } catch {}
+      await begin();
+    }, RESTART_DELAY_MS);
   };
 
   return {
     async start() {
       try {
-        const SpeechRecognition = await nativePlugin();
-        const { available } = await SpeechRecognition.available();
+        plugin = await nativePlugin();
+        const { available } = await plugin.available();
+        log(`Speech service available: ${available ? "yes" : "no"}`);
         if (!available) {
           onState?.("stopped");
-          onError?.("This phone has no speech service installed. You can still paste a transcript.");
+          onError?.(
+            "Android reports no speech service on this phone. Install or enable Google speech, or use System dictation below."
+          );
           return;
         }
-        let permission = await SpeechRecognition.checkPermissions();
+
+        let permission = await plugin.checkPermissions();
+        log(`Microphone permission: ${permission.speechRecognition}`);
         if (permission.speechRecognition !== "granted") {
-          permission = await SpeechRecognition.requestPermissions();
+          permission = await plugin.requestPermissions();
+          log(`After request: ${permission.speechRecognition}`);
         }
         if (permission.speechRecognition !== "granted") {
           onState?.("stopped");
-          onError?.("Microphone access was denied. Allow it in Android settings, then try again.");
+          onError?.("Microphone access was denied. Allow the microphone for Ovio in Android settings.");
           return;
         }
-        await listen();
+
+        partialListener = await plugin.addListener("partialResults", (data) => {
+          const text = String(data?.matches?.[0] || "").trim();
+          if (!text) return;
+          anyText = true;
+          // A partial that does not extend the previous one means a new
+          // sentence started: the old one is finished.
+          if (current && !text.startsWith(current)) commit();
+          current = text;
+          onInterim?.(text);
+        });
+
+        stateListener = await plugin.addListener("listeningState", (data) => {
+          if (data?.status === "started") {
+            log("Microphone is live.");
+            return;
+          }
+          if (data?.status === "stopped") scheduleRestart();
+        });
+
+        await begin();
+        onState?.("listening");
       } catch (error) {
+        const message = error?.message || "Could not start the phone's speech service.";
+        log(`Failed: ${message}`);
         onState?.("stopped");
-        onError?.(error?.message || "Could not start the phone's speech service.");
+        onError?.(message);
       }
     },
     async stop() {
       stopped = true;
+      if (restartTimer) clearTimeout(restartTimer);
+      restartTimer = null;
       commit();
       try {
-        const SpeechRecognition = await nativePlugin();
-        await SpeechRecognition.stop();
+        await plugin?.stop();
         await partialListener?.remove();
         await stateListener?.remove();
       } catch {}
+      log(anyText ? "Stopped." : "Stopped. No words were heard.");
       onState?.("stopped");
     },
   };
+}
+
+// One-shot dictation through Android's own mic dialog. This is the reliable
+// fallback: it uses the same service that the phone's keyboard uses.
+export async function dictateOnce(lang = "en-US") {
+  const plugin = await nativePlugin();
+  const result = await plugin.start({
+    language: lang,
+    maxResults: 1,
+    partialResults: false,
+    popup: true,
+    prompt: "Speak now",
+  });
+  return String(result?.matches?.[0] || "").trim();
+}
+
+// Everything the app needs to explain a failure on a phone we cannot see.
+export async function nativeDiagnostics() {
+  if (!isNativeApp()) return { native: false };
+  try {
+    const plugin = await nativePlugin();
+    const { available } = await plugin.available();
+    let permission = { speechRecognition: "unknown" };
+    try {
+      permission = await plugin.checkPermissions();
+    } catch {}
+    let listening = false;
+    try {
+      listening = (await plugin.isListening()).listening;
+    } catch {}
+    return { native: true, available, permission: permission.speechRecognition, listening };
+  } catch (error) {
+    return { native: true, error: error?.message || "plugin load failed" };
+  }
 }
 
 // ---------- browser speech engine ----------

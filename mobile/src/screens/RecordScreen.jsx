@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, Square, Sparkles, Keyboard } from "lucide-react";
-import { createDictation, speechSupported } from "../engine/speech";
+import { ChevronDown, Mic, Square, Sparkles, Keyboard, ListChecks } from "lucide-react";
+import { createDictation, dictateOnce, isNativeApp, speechSupported } from "../engine/speech";
 import { buildNotes, makeTitle, writeNotes } from "../engine/notes";
 import { newId, saveRecording } from "../db";
 import { clockTime, formatDuration } from "../format";
 
 const MIN_PASTE_CHARS = 20;
+const NO_WORDS_MS = 9000;
 
 export default function RecordScreen({
   lang,
@@ -16,11 +17,15 @@ export default function RecordScreen({
   onOpenSettings,
 }) {
   const supported = speechSupported();
+  const native = isNativeApp();
   const [phase, setPhase] = useState("idle"); // idle | listening | saving
   const [lines, setLines] = useState([]);
   const [interim, setInterim] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
+  const [log, setLog] = useState([]);
+  const [showLog, setShowLog] = useState(false);
+  const [silent, setSilent] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [pasteBusy, setPasteBusy] = useState(false);
@@ -29,32 +34,47 @@ export default function RecordScreen({
   const linesRef = useRef([]);
   const startedAtRef = useRef(0);
   const timerRef = useRef(null);
+  const watchdogRef = useRef(null);
   const endRef = useRef(null);
   const stopRequestedRef = useRef(false);
 
   useEffect(() => () => {
     clearInterval(timerRef.current);
+    clearTimeout(watchdogRef.current);
     try {
       sessionRef.current?.stop();
     } catch {}
   }, []);
 
-  // Keep the newest words in view while the user talks.
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest" });
   }, [lines, interim]);
 
+  const appendLog = (message) => {
+    setLog((previous) => [...previous.slice(-7), message]);
+  };
+
   const appendLine = (text) => {
     const clean = String(text || "").trim();
     if (!clean) return;
+    setSilent(false);
     const next = [...linesRef.current, { t: clockTime(), text: clean }];
     linesRef.current = next;
     setLines(next);
   };
 
+  const armWatchdog = () => {
+    clearTimeout(watchdogRef.current);
+    watchdogRef.current = setTimeout(() => {
+      if (!linesRef.current.length) setSilent(true);
+    }, NO_WORDS_MS);
+  };
+
   const start = () => {
     if (!supported || phase !== "idle") return;
     setError("");
+    setLog([]);
+    setSilent(false);
     setLines([]);
     linesRef.current = [];
     setInterim("");
@@ -66,9 +86,9 @@ export default function RecordScreen({
       onFinal: appendLine,
       onInterim: setInterim,
       onError: (message) => setError(message),
+      onLog: appendLog,
       onState: (state) => {
         if (state === "stopped" && !stopRequestedRef.current) {
-          // The engine gave up (denied microphone, unsupported language).
           clearInterval(timerRef.current);
           setPhase((current) => (current === "listening" ? "idle" : current));
         }
@@ -87,25 +107,49 @@ export default function RecordScreen({
     timerRef.current = setInterval(() => {
       setElapsed((Date.now() - startedAtRef.current) / 1000);
     }, 500);
+    armWatchdog();
+  };
+
+  const systemDictate = async () => {
+    try {
+      appendLog("Opening the Android dictation dialog…");
+      const text = await dictateOnce(lang);
+      if (text) {
+        appendLine(text);
+        setError("");
+        appendLog("System dictation returned text.");
+      } else {
+        appendLog("System dictation returned no text.");
+      }
+    } catch (error) {
+      const message = error?.message || "System dictation failed.";
+      appendLog(`System dictation failed: ${message}`);
+      setError(message);
+    }
   };
 
   const finish = async () => {
     if (phase !== "listening") return;
     stopRequestedRef.current = true;
     clearInterval(timerRef.current);
+    clearTimeout(watchdogRef.current);
     try {
-      sessionRef.current?.stop();
+      await sessionRef.current?.stop();
     } catch {}
     setInterim("");
+    setPhase("saving");
 
     const captured = linesRef.current;
     if (!captured.length) {
       setPhase("idle");
-      setError("Nothing was captured. Check that the microphone works, then try again.");
+      setError(
+        native
+          ? "No words were captured. Open “Engine details” to see why, or use System dictation."
+          : "Nothing was captured. Check that the microphone works, then try again."
+      );
       return;
     }
 
-    setPhase("saving");
     const transcript = captured.map((line) => line.text).join(" ");
     const durationSec = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
     let warning = "";
@@ -125,10 +169,10 @@ export default function RecordScreen({
     const recording = {
       id: newId(),
       title: makeTitle(transcript),
-        createdAt: Date.now(),
-        durationSec,
-        lang,
-        lines: captured,
+      createdAt: Date.now(),
+      durationSec,
+      lang,
+      lines: captured,
       transcript,
       notes: { ...notes, warning },
     };
@@ -205,10 +249,12 @@ export default function RecordScreen({
           </button>
         </div>
 
-        <div className="card" style={{ display: "flex", minHeight: 220, maxHeight: "46dvh" }}>
+        <div className="card" style={{ display: "flex", minHeight: 200, maxHeight: "42dvh" }}>
           <div className="transcript">
             {lines.length === 0 && !interim && (
-              <div className="tiny">Listening… start talking.</div>
+              <div className="tiny">
+                {silent ? "The engine is on, but no words have arrived yet." : "Listening… start talking."}
+              </div>
             )}
             {lines.map((line, index) => (
               <div className="line" key={`${line.t}-${index}`}>
@@ -223,6 +269,18 @@ export default function RecordScreen({
 
         {error && <div className="banner">{error}</div>}
 
+        {silent && !error && (
+          <div className="notice">
+            No words yet. The phone may be waiting for its speech service.
+            {native && (
+              <button className="btn small ghost block" style={{ marginTop: 10 }} onClick={systemDictate}>
+                <Mic size={16} />
+                Use System dictation
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="mic-wrap">
           <button className="mic on" onClick={finish} aria-label="Stop and write notes">
             <Square size={30} fill="currentColor" strokeWidth={0} />
@@ -230,6 +288,37 @@ export default function RecordScreen({
           <div className="mic-hint">
             {lines.length} {lines.length === 1 ? "line" : "lines"} captured
           </div>
+        </div>
+
+        <div className="card stack" style={{ gap: 10 }}>
+          <button
+            className="row between"
+            onClick={() => setShowLog((open) => !open)}
+            style={{ background: "transparent", border: "none", color: "var(--ovio-text)", cursor: "pointer", width: "100%", minHeight: 44 }}
+            aria-expanded={showLog}
+          >
+            <span className="row" style={{ gap: 8 }}>
+              <ListChecks size={16} color="var(--ovio-accent)" />
+              <span className="label">Engine details</span>
+            </span>
+            <ChevronDown
+              size={18}
+              style={{ transform: showLog ? "rotate(180deg)" : "none", transition: "transform 160ms ease" }}
+            />
+          </button>
+          {showLog && (
+            <div className="stack" style={{ gap: 4 }}>
+              {(log.length ? log : ["No engine messages yet."]).map((line, index) => (
+                <div key={index} className="tiny">{line}</div>
+              ))}
+            </div>
+          )}
+          {native && (
+            <button className="btn small quiet block" onClick={systemDictate}>
+              <Mic size={16} />
+              Add words with System dictation
+            </button>
+          )}
         </div>
       </div>
     );
@@ -263,7 +352,7 @@ export default function RecordScreen({
 
       {!supported && (
         <div className="notice">
-          For live speech, open Ovio in Chrome on Android or Safari on iPhone.{" "}
+          This browser cannot listen.
           <button className="btn small ghost" style={{ marginTop: 10 }} onClick={onOpenSettings}>
             Settings
           </button>
@@ -271,16 +360,13 @@ export default function RecordScreen({
       )}
 
       <div className="mic-wrap">
-        <button
-          className="mic"
-          onClick={start}
-          disabled={!supported}
-          aria-label="Start recording"
-        >
+        <button className="mic" onClick={start} disabled={!supported} aria-label="Start recording">
           <Mic size={42} strokeWidth={1.7} />
         </button>
         <div className="mic-hint">{supported ? "Tap to start" : "Speech needs a supported browser"}</div>
       </div>
+
+      {error && <div className="banner">{error}</div>}
 
       <div className="card stack" style={{ gap: 12 }}>
         <div className="row">
@@ -315,15 +401,13 @@ export default function RecordScreen({
             className="textarea"
             value={pasteText}
             onChange={(event) => setPasteText(event.target.value)}
-            placeholder="Paste a transcript, or type the meeting notes you took by hand."
+            placeholder="Paste a transcript, or type the notes you took by hand."
           />
           <button className="btn block" onClick={savePasted} disabled={pasteBusy}>
             {pasteBusy ? "Saving…" : "Write notes and save"}
           </button>
         </div>
       )}
-
-      {error && <div className="banner">{error}</div>}
 
       <div className="tiny" style={{ paddingBottom: 8 }}>
         Ovio Mobile stores recordings in this browser. Nothing is uploaded unless you turn on

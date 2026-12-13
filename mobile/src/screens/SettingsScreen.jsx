@@ -1,10 +1,44 @@
 import { useState } from "react";
 import { CLOUD_MODELS } from "../engine/notes";
-import { LANGUAGES, speechSupported } from "../engine/speech";
+import { LANGUAGES, dictateOnce, isNativeApp, nativeDiagnostics, speechSupported } from "../engine/speech";
 
 export default function SettingsScreen({ settings, update, count, onClearAll }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [message, setMessage] = useState("");
+  const [diag, setDiag] = useState("");
+  const [testing, setTesting] = useState(false);
+
+  const testService = async () => {
+    setTesting(true);
+    setDiag("Checking…");
+    try {
+      if (!isNativeApp()) {
+        setDiag("This is the browser version, not the installed app.");
+        return;
+      }
+      const result = await nativeDiagnostics();
+      setDiag(
+        `Service available: ${result.available ? "yes" : "no"} · Microphone: ${result.permission || "unknown"} · Listening: ${result.listening ? "yes" : "no"}`
+      );
+    } catch (error) {
+      setDiag(error?.message || "The test failed.");
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const testDictation = async () => {
+    setTesting(true);
+    setDiag("Speak in the Android dialog…");
+    try {
+      const text = await dictateOnce(settings.lang);
+      setDiag(text ? `Heard: “${text}”` : "The dialog closed with no words.");
+    } catch (error) {
+      setDiag(`Dictation failed: ${error?.message || "unknown error"}`);
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const clear = async () => {
     if (!confirmClear) {
@@ -60,6 +94,22 @@ export default function SettingsScreen({ settings, update, count, onClearAll }) 
             ? "The phone's speech engine listens in this language."
             : "This browser has no speech engine. Live recording is off; you can still save notes from text."}
         </div>
+      </div>
+
+      <div className="card stack">
+        <div className="label">Speech service test</div>
+        <div className="tiny">
+          If live recording shows no words, run these two tests and tell me the result.
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn small quiet" onClick={testService} disabled={testing}>
+            Check service
+          </button>
+          <button className="btn small ghost" onClick={testDictation} disabled={testing}>
+            Speak a test line
+          </button>
+        </div>
+        {diag && <div className="notice">{diag}</div>}
       </div>
 
       <div className="card stack">
