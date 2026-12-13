@@ -1,5 +1,14 @@
 package com.ovio.mobile;
 
-import com.getcapacitor.BridgeActivity;
+import android.os.Bundle;
 
-public class MainActivity extends BridgeActivity {}
+import com.getcapacitor.BridgeActivity;
+import com.ovio.mobile.asr.OvioAsrPlugin;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(OvioAsrPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}

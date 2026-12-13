@@ -11,7 +11,6 @@
     "apk": "vite build && cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
-    "@capacitor-community/speech-recognition": "^7.0.1",
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
     "lucide-react": "^0.460.0",
