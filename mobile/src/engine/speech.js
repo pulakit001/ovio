@@ -1,22 +1,39 @@
 // Mobile speech engine.
 //
-// The desktop app talks to a Python Parakeet server over a local WebSocket and
-// needs a ~2.5 GB model download. A phone cannot run that, so the mobile build
-// uses the speech engine the operating system already ships: the browser
-// SpeechRecognition API. On Android this is on-device; on iOS Safari it uses
-// Apple's speech service. Either way there is no model to download and no
-// local server to start.
+// Two paths, because the phone app and the browser do not have the same
+// engine:
+//
+//   • In the installed Android app (Capacitor WebView) there is no Web Speech
+//     API, so we call Android's own SpeechRecognizer through the
+//     @capacitor-community/speech-recognition plugin. The plugin streams
+//     partial text; this module turns those partials into finished lines.
+//   • In a normal browser the Web Speech API is used directly (Chrome on
+//     Android, Safari on iOS).
+//
+// Either way the speech runs on the device. No model download, no server.
 
-const Recognition =
+const WebRecognition =
   typeof window !== "undefined" &&
   (window.SpeechRecognition || window.webkitSpeechRecognition);
 
-export function speechSupported() {
-  return Boolean(Recognition);
+export function isNativeApp() {
+  return Boolean(typeof window !== "undefined" && window.Capacitor?.isNativePlatform?.());
 }
 
-// Languages the phone engines usually offer. Kept short on purpose — the API
-// ignores anything the device does not have.
+export function speechSupported() {
+  return isNativeApp() || Boolean(WebRecognition);
+}
+
+let pluginPromise = null;
+function nativePlugin() {
+  if (!pluginPromise) {
+    pluginPromise = import("@capacitor-community/speech-recognition").then(
+      (module) => module.SpeechRecognition
+    );
+  }
+  return pluginPromise;
+}
+
 export const LANGUAGES = [
   { id: "en-US", label: "English (US)" },
   { id: "en-GB", label: "English (UK)" },
@@ -27,26 +44,120 @@ export const LANGUAGES = [
   { id: "pt-BR", label: "Português (BR)" },
 ];
 
-// One dictation session. `onFinal` gets a finished sentence, `onInterim` gets
-// the words still being spoken. The engine ends a session on its own after a
-// pause, so we restart it while the user still wants to listen.
-export function createDictation({ lang = "en-US", onFinal, onInterim, onError, onState } = {}) {
-  if (!Recognition) return null;
+// ---------- Android speech service (installed app) ----------
 
+function createNativeDictation({ lang, onFinal, onInterim, onError, onState }) {
+  let partialListener = null;
+  let stateListener = null;
+  let current = "";
+  let stopped = false;
+  let restarting = false;
+
+  const commit = () => {
+    const text = current.trim();
+    current = "";
+    onInterim?.("");
+    if (text) onFinal?.(text);
+  };
+
+  const listen = async () => {
+    const SpeechRecognition = await nativePlugin();
+    partialListener = await SpeechRecognition.addListener("partialResults", (data) => {
+      const text = String(data?.matches?.[0] || "").trim();
+      if (!text) return;
+      // A partial that does not extend the previous one means the speaker
+      // paused: the old line is finished, the new one starts.
+      if (current && !text.startsWith(current)) {
+        commit();
+      }
+      current = text;
+      onInterim?.(text);
+    });
+
+    stateListener = await SpeechRecognition.addListener("listeningState", async (data) => {
+      // Android ends the recognizer after each utterance. Start it again while
+      // the user still wants to record.
+      if (data?.status === "stopped" && !stopped && !restarting) {
+        restarting = true;
+        try {
+          current = "";
+          await SpeechRecognition.start({
+            language: lang,
+            maxResults: 1,
+            partialResults: true,
+            popup: false,
+          });
+        } catch {
+          /* the permission or the service went away; stop cleanly */
+        } finally {
+          restarting = false;
+        }
+      }
+    });
+
+    await SpeechRecognition.start({
+      language: lang,
+      maxResults: 1,
+      partialResults: true,
+      popup: false,
+    });
+    onState?.("listening");
+  };
+
+  return {
+    async start() {
+      try {
+        const SpeechRecognition = await nativePlugin();
+        const { available } = await SpeechRecognition.available();
+        if (!available) {
+          onState?.("stopped");
+          onError?.("This phone has no speech service installed. You can still paste a transcript.");
+          return;
+        }
+        let permission = await SpeechRecognition.checkPermissions();
+        if (permission.speechRecognition !== "granted") {
+          permission = await SpeechRecognition.requestPermissions();
+        }
+        if (permission.speechRecognition !== "granted") {
+          onState?.("stopped");
+          onError?.("Microphone access was denied. Allow it in Android settings, then try again.");
+          return;
+        }
+        await listen();
+      } catch (error) {
+        onState?.("stopped");
+        onError?.(error?.message || "Could not start the phone's speech service.");
+      }
+    },
+    async stop() {
+      stopped = true;
+      commit();
+      try {
+        const SpeechRecognition = await nativePlugin();
+        await SpeechRecognition.stop();
+        await partialListener?.remove();
+        await stateListener?.remove();
+      } catch {}
+      onState?.("stopped");
+    },
+  };
+}
+
+// ---------- browser speech engine ----------
+
+function createWebDictation({ lang, onFinal, onInterim, onError, onState }) {
   let recognition = null;
   let running = false;
   let restarts = 0;
 
   const build = () => {
-    const r = new Recognition();
+    const r = new WebRecognition();
     r.lang = lang;
     r.continuous = true;
     r.interimResults = true;
     r.maxAlternatives = 1;
 
-    r.onstart = () => {
-      onState?.("listening");
-    };
+    r.onstart = () => onState?.("listening");
 
     r.onresult = (event) => {
       let interim = "";
@@ -77,7 +188,6 @@ export function createDictation({ lang = "en-US", onFinal, onInterim, onError, o
         onState?.("stopped");
         onError?.("This device does not have that language. Pick another one in Settings.");
       }
-      // "no-speech" and "aborted" are normal during pauses; ignore them.
     };
 
     r.onend = () => {
@@ -85,8 +195,6 @@ export function createDictation({ lang = "en-US", onFinal, onInterim, onError, o
         onState?.("stopped");
         return;
       }
-      // The engine stops after a silence. Restart it, with a small backoff so
-      // a failing engine cannot spin.
       restarts += 1;
       if (restarts > 200) {
         running = false;
@@ -105,7 +213,7 @@ export function createDictation({ lang = "en-US", onFinal, onInterim, onError, o
   };
 
   return {
-    start() {
+    async start() {
       running = true;
       restarts = 0;
       recognition = build();
@@ -116,7 +224,7 @@ export function createDictation({ lang = "en-US", onFinal, onInterim, onError, o
         onError?.("Could not start the microphone. Tap record again.");
       }
     },
-    stop() {
+    async stop() {
       running = false;
       try {
         recognition?.stop();
@@ -124,4 +232,11 @@ export function createDictation({ lang = "en-US", onFinal, onInterim, onError, o
       onState?.("stopped");
     },
   };
+}
+
+export function createDictation(options = {}) {
+  const lang = options.lang || "en-US";
+  if (isNativeApp()) return createNativeDictation({ ...options, lang });
+  if (!WebRecognition) return null;
+  return createWebDictation({ ...options, lang });
 }

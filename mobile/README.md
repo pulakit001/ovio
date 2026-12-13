@@ -30,6 +30,7 @@ npm run build      # static files in mobile/dist
 
 The microphone needs a secure context. `localhost` counts; a phone on your
 network needs HTTPS, so use a tunnel or deploy `mobile/dist` to any static host.
+The installed app does not need this: it runs from its own WebView origin.
 
 ## Use it
 
@@ -41,6 +42,30 @@ network needs HTTPS, so use a tunnel or deploy `mobile/dist` to any static host.
 
 On browsers without a speech engine (for example Firefox), the Record screen
 offers "Paste a transcript instead". That path still writes notes.
+
+## Build the Android app (APK)
+
+The installed app is a Capacitor shell around the same web build. The Android
+WebView has no Web Speech API, so the app calls Android's own speech service
+through `@capacitor-community/speech-recognition`. The repo's root `android/`
+app is a different project and is not used here.
+
+You need a JDK 21 and the Android SDK (platform 35, build-tools 35).
+
+```bash
+cd mobile
+npm install
+npm run build
+npx cap sync android
+cd android && ./gradlew assembleDebug
+```
+
+The APK lands at `android/app/build/outputs/apk/debug/app-debug.apk`. It is a
+debug build, signed with the debug key, so Android asks you to allow installs
+from this source. For a store build, make a release keystore and run
+`./gradlew assembleRelease`.
+
+`npm run apk` does the build, the sync and the Gradle step in one go.
 
 ## Privacy
 
