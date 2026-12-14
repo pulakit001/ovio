@@ -17,12 +17,10 @@ android {
         }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         androidResources {
-            // Every model is bundled in assets/models/. Storing the .onnx,
-            // .gguf and .txt files without compression lets the native
-            // libraries read them directly, and keeps the unpack fast.
-            noCompress 'onnx'
-            noCompress 'gguf'
-            noCompress 'txt'
+            // Every model is bundled in assets/models/. The int8 weights
+            // compress well (Whisper medium alone loses 220 MB), so they are
+            // stored compressed and copied out of the APK once on first use.
+            // StreamingRecognizer and ModelStore both handle that case.
         }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

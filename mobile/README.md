@@ -52,7 +52,9 @@ free models when one is busy, so a single provider outage does not lose the
 notes. A key is needed for OpenRouter; the app checks it and says what is wrong
 when it fails.
 
-The APK is about 2.0 GB and needs about 4.2 GB of free space to install.
+The APK is about 1.5 GB and needs about 3.2 GB of free space to install. The
+model files are stored compressed and are copied out of the APK once, on first
+use.
 There is no download in the app: the English and Hindi models are read from the
 app package, and the notes model is copied out of the package once on the first
 start (a few seconds) because llama.cpp needs a real file path.
