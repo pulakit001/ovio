@@ -1,0 +1,8 @@
+node_modules
+dist
+.DS_Store
+dist-apk
+
+# The speech model is 641 MB. It is copied into the app before a build by
+# scripts/bundle-model.sh, so it must never go into git.
+/android/app/src/main/assets/models
