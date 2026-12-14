@@ -10,6 +10,8 @@ export const DEFAULT_SETTINGS = {
   // english-parakeet (built in) or hindi-whisper-medium (a download).
   speechModelId: "english-parakeet",
   notesProvider: "on-device", // "on-device" | "cloud"
+  // "detailed" writes themes and full lists; "quick" is short and fast.
+  notesDepth: "detailed",
   apiKey: "",
   // All cloud choices are free. Auto lets OpenRouter pick a live free model.
   cloudModel: "openrouter/free",

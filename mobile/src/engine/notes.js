@@ -417,7 +417,38 @@ async function localComplete({ system, user, maxTokens }) {
   return String(result?.text || "");
 }
 
-async function runLocal(transcript, onStage) {
+
+// A long talk is split between up to ten analyst parts, on the phone and in
+// the cloud. Quick notes use fewer themes and shorter answers.
+const DEPTH_LIMITS = {
+  quick: {
+    briefChars: 2600,
+    briefParts: 6,
+    themes: 2,
+    sectionChars: 1800,
+    keyPoints: 3,
+    summaryTokens: 230,
+    listTokens: 360,
+    sectionTokens: 320,
+  },
+  detailed: {
+    briefChars: 4200,
+    briefParts: 10,
+    themes: 3,
+    sectionChars: 3000,
+    keyPoints: 4,
+    summaryTokens: 350,
+    listTokens: 600,
+    sectionTokens: 520,
+  },
+};
+
+const CLOUD_DEPTH_LIMITS = {
+  quick: { briefChars: 6000, briefParts: 6, themes: 2, sectionChars: 3500, keyPoints: 3, summaryTokens: 260 },
+  detailed: { briefChars: 9000, briefParts: 10, themes: 5, sectionChars: 7000 },
+};
+
+async function runLocal(transcript, onStage, depth = "detailed") {
   await prepareNotesModel();
   try {
     await OvioNotes.begin();
@@ -430,16 +461,7 @@ async function runLocal(transcript, onStage) {
     return await runNotesPipeline({
       transcript,
       complete: (system, user, maxTokens) => localComplete({ system, user, maxTokens }),
-      limits: {
-        briefChars: 4200,
-        briefParts: 2,
-        themes: 3,
-        sectionChars: 3000,
-        keyPoints: 4,
-        summaryTokens: 350,
-        listTokens: 600,
-        sectionTokens: 520,
-      },
+      limits: DEPTH_LIMITS[depth === "quick" ? "quick" : "detailed"],
       onStage,
     });
   } finally {
@@ -453,7 +475,7 @@ async function runLocal(transcript, onStage) {
 
 const CLOUD_HINTS = {};
 
-async function runCloud({ transcript, apiKey, model, onStage, extraModels }) {
+async function runCloud({ transcript, apiKey, model, onStage, extraModels, depth = "detailed" }) {
   let used = "";
   const complete = async (system, user, maxTokens) =>
     completeFree({
@@ -479,6 +501,144 @@ async function runCloud({ transcript, apiKey, model, onStage, extraModels }) {
   return { ...result, model: used || resolveModelId(model) };
 }
 
+// ---------- list repair ----------
+
+const LIST_SECTIONS = [
+  ["Decisions", "decisions"],
+  ["Action items", "actions"],
+  ["Open questions", "followUps"],
+  ["Risks", "risks"],
+];
+
+/** A small model sometimes answers the shape of a list, not its content. */
+function isJunkListLine(line) {
+  const text = String(line).replace(/^[-*\u2022\s]+/, "").replace(/\*\*/g, "").trim();
+  if (text.length < 3) return true;
+  if (/^(none|n\/a|nothing)\b/i.test(text)) return true;
+  if (/\.\.\./.test(text)) return true;
+  if (/^<.*>$/.test(text)) return true;
+  if (/^\d+\s*(?:to|-)\s*\d+\s+(?:short\s+)?(?:bullets?|sentences?|lines?)\b/i.test(text)) return true;
+  if (/^(owner|task|due date|due|person)\b/i.test(text) && text.length < 80) return true;
+  return false;
+}
+
+function splitBlocks(text) {
+  const blocks = [];
+  let current = { level: 0, heading: "", lines: [] };
+  for (const line of text.split("\n")) {
+    const match = line.match(/^(#{1,6})\s+(.*)$/);
+    if (match) {
+      blocks.push(current);
+      current = { level: match[1].length, heading: match[2].trim(), lines: [] };
+    } else {
+      current.lines.push(line);
+    }
+  }
+  blocks.push(current);
+  return blocks;
+}
+
+const isBulletLine = (line) => /^\s*[-*\u2022]\s+/.test(line);
+
+const bulletsOf = (block) =>
+  block.lines
+    .filter(isBulletLine)
+    .map((line) => line.replace(/^[-*\u2022]\s*/, "").trim())
+    .filter(Boolean);
+
+// Text that was not a bullet (a writer paragraph that lost its heading).
+const paragraphsOf = (block) =>
+  block.lines.map((line) => line.trim()).filter((line) => line && !isBulletLine(line));
+
+/**
+ * Keeps the model lists when they carry text. When a list is missing, or it
+ * only repeats the answer shape ("None - Owner - due date"), the rule based
+ * writer fills that block from the transcript instead of showing junk.
+ */
+export function repairListSections(markdown, transcriptText) {
+  const text = String(markdown || "").trim();
+  if (!text) return text;
+  const rule = writeNotes(transcriptText || "").sections;
+  const blocks = splitBlocks(text);
+  const seen = new Set();
+  const loose = [];
+
+  for (const block of blocks) {
+    if (block.level < 2 || !block.heading) continue;
+    const key = headingKey(block.heading);
+    const isKeyPoints = /^key points$/i.test(block.heading);
+    if (!isKeyPoints && !LIST_SECTIONS.some(([, name]) => name === key)) continue;
+    const name = isKeyPoints ? "keyPoints" : key;
+    const have = bulletsOf(block).filter((line) => !isJunkListLine(line));
+    const fallback = (rule[name] || []).filter((line) => !isJunkListLine(line)).slice(0, isKeyPoints ? 5 : 6);
+    if (isKeyPoints) loose.push(...paragraphsOf(block));
+    const lines = have.length ? have.slice(0, 8) : fallback;
+    block.lines = ["", ...(lines.length ? lines.map((line) => `- ${line}`) : ["- None"]), ""];
+    seen.add(name);
+  }
+
+  if (loose.length) {
+    const discussion = blocks.find(
+      (block) => block.level === 2 && /^discussion$/i.test(block.heading),
+    );
+    if (discussion) {
+      discussion.lines = [...discussion.lines.filter((line) => line.trim()), "", ...loose, ""];
+    } else {
+      const keyAt = blocks.findIndex((block) => block.level === 2 && /^key points$/i.test(block.heading));
+      blocks.splice(keyAt >= 0 ? keyAt + 1 : 1, 0, {
+        level: 2,
+        heading: "Discussion",
+        lines: ["", ...loose, ""],
+      });
+    }
+  }
+
+  const added = [];
+  for (const [heading, name] of LIST_SECTIONS) {
+    if (seen.has(name)) continue;
+    const lines = (rule[name] || []).filter((line) => !isJunkListLine(line)).slice(0, 6);
+    if (!lines.length) continue;
+    added.push({ level: 2, heading, lines: ["", ...lines.map((line) => `- ${line}`), ""] });
+  }
+  if (!seen.has("keyPoints") && (rule.keyPoints || []).length) {
+    const lines = rule.keyPoints.slice(0, 5).map((line) => `- ${line}`);
+    const block = { level: 2, heading: "Key points", lines: ["", ...lines, ""] };
+    const summaryAt = blocks.findIndex((item) => item.level === 2 && headingKey(item.heading) === "overview");
+    blocks.splice(summaryAt >= 0 ? summaryAt + 1 : 0, 0, block);
+  }
+  blocks.push(...added);
+
+  // The four lists always sit together, in this order, at the end of the page.
+  const order = ["decisions", "actions", "followUps", "risks"];
+  const rest = [];
+  const lists = new Map();
+  for (const block of blocks) {
+    const key = block.level === 2 ? headingKey(block.heading) : "";
+    if (order.includes(key)) {
+      if (!lists.has(key)) lists.set(key, block);
+    } else {
+      rest.push(block);
+    }
+  }
+  for (const key of order) {
+    if (lists.has(key)) rest.push(lists.get(key));
+  }
+  blocks.length = 0;
+  blocks.push(...rest);
+
+  const body = blocks
+    .map((block) => {
+      const inside = block.lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+      if (!block.level) return inside;
+      return `${"#".repeat(block.level)} ${block.heading}${inside ? `\n${inside}` : ""}`;
+    })
+    .filter(Boolean)
+    .join("\n\n");
+
+  const title = (text.match(/^#\s+(.+)$/m) || [])[1] || "";
+  return normalizeDoc(body, { title });
+}
+
 // ---------- one entry point ----------
 
 /**
@@ -493,6 +653,7 @@ export async function buildNotes({
   apiKey = "",
   model = "",
   extraModels = [],
+  depth = "detailed",
   onStage,
 }) {
   const transcript = String(transcriptText || "").trim();
@@ -502,27 +663,52 @@ export async function buildNotes({
     if (!apiKey) {
       throw new Error("Add your OpenRouter key in Settings, or switch the notes engine to On-device.");
     }
-    const result = await runCloud({ transcript, apiKey, model, onStage, extraModels });
-    const sections = sectionsFromMarkdown(result.markdown);
-    return {
-      engine: `cloud:${result.model}`,
-      model: result.model,
-      agents: result.agents,
-      empty: false,
-      markdown: result.markdown,
-      sections,
-    };
+    try {
+      const result = await runCloud({ transcript, apiKey, model, onStage, extraModels, depth });
+      const markdown = repairListSections(result.markdown, transcript);
+      return {
+        engine: `cloud:${result.model}`,
+        model: result.model,
+        agents: result.agents,
+        empty: false,
+        markdown,
+        sections: sectionsFromMarkdown(markdown),
+      };
+    } catch (error) {
+      if (!isNativeApp()) throw error;
+      // The cloud did not answer. The phone team writes the notes instead.
+      console.warn("[ovio-mobile] the free cloud failed, using the phone team:", error?.message);
+      try {
+        const local = await runLocal(transcript, onStage, depth);
+        const markdown = repairListSections(local.markdown, transcript);
+        return {
+          engine: "on-device model",
+          agents: local.agents,
+          empty: false,
+          markdown,
+          sections: sectionsFromMarkdown(markdown),
+          warning: `Free cloud notes failed, so this phone wrote them instead: ${error?.message || "no answer"}`,
+        };
+      } catch {
+        const fallback = writeNotes(transcript);
+        return {
+          ...fallback,
+          warning: `Free cloud notes failed, so the simple writer made them: ${error?.message || "no answer"}`,
+        };
+      }
+    }
   }
 
   if (isNativeApp()) {
     try {
-      const result = await runLocal(transcript, onStage);
+      const result = await runLocal(transcript, onStage, depth);
+      const markdown = repairListSections(result.markdown, transcript);
       return {
         engine: "on-device model",
         agents: result.agents,
         empty: false,
-        markdown: result.markdown,
-        sections: sectionsFromMarkdown(result.markdown),
+        markdown,
+        sections: sectionsFromMarkdown(markdown),
       };
     } catch (error) {
       console.warn("[ovio-mobile] the notes agents failed, using the extractive writer:", error?.message);

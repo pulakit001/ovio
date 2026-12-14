@@ -18,6 +18,7 @@ export default function RecordScreen({
   notesProvider,
   apiKey,
   cloudModel,
+  notesDepth,
   onSaved,
   onOpenSettings,
 }) {
@@ -211,6 +212,7 @@ export default function RecordScreen({
         provider: notesProvider,
         apiKey,
         model: cloudModel,
+        depth: notesDepth,
         onStage: (name, index) => setStage(index <= 1 ? name : `${name} · agent ${index}`),
       });
     } catch (noteError) {
@@ -298,6 +300,11 @@ export default function RecordScreen({
               <span className="eyebrow">Recording</span>
             </div>
             <div className="timer">{formatDuration(elapsed)}</div>
+            <div className="tiny" style={{ marginTop: 4 }}>
+              {model.hindi
+                ? "Hindi speech becomes English text, on this phone."
+                : "English speech becomes text, on this phone."}
+            </div>
           </div>
           <button className="btn small quiet" onClick={finish}>
             Finish
@@ -345,10 +352,13 @@ export default function RecordScreen({
             Writing your notes…
           </div>
           <div className="tiny" style={{ textAlign: "center" }}>
-            {stage ? `${stage} is working.` : "The notes team is reading the transcript."}
+            {stage ? `${stage} is working.` : "The transcript is ready. The notes team is starting."}
           </div>
-          <div className="tiny">
-            {notesProvider === "cloud" ? "Only the transcript leaves your phone." : "This stays on your phone."}
+          <div className="tiny" style={{ textAlign: "center" }}>
+            {notesDepth === "quick" ? "Quick notes" : "Detailed notes"}
+            {notesProvider === "cloud"
+              ? " · free cloud model, so the transcript goes to OpenRouter."
+              : " · on this phone, so nothing leaves it."}
           </div>
         </div>
       </div>

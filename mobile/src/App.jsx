@@ -82,6 +82,7 @@ export default function App() {
             notesProvider={settings.notesProvider}
             apiKey={settings.apiKey}
             cloudModel={settings.cloudModel}
+            notesDepth={settings.notesDepth}
             onSaved={handleSaved}
             onOpenSettings={() => setTab("settings")}
           />
@@ -128,6 +129,7 @@ export default function App() {
           notesProvider={settings.notesProvider}
           apiKey={settings.apiKey}
           cloudModel={settings.cloudModel}
+          notesDepth={settings.notesDepth}
           onClose={() => setOpenId(null)}
           onChanged={async () => {
             await refresh();

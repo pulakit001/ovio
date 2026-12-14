@@ -91,6 +91,7 @@ RULES
 - A decision is not a task. Do not put the same item in both lists.
 - Write "None" under a heading with nothing. Never pad.
 - One item per bullet, at most 8 bullets per heading.
+- Plain bullets only. Never start a bullet with a label such as "Decision:", "Task:", "Owner:", "Person:", "Due date:", "Question:" or "Risk:".
 
 Answer in exactly this shape and nothing else:
 
@@ -299,7 +300,8 @@ function bullets(text, limit = 6) {
 export async function runNotesPipeline({ transcript, complete, limits = {}, onStage }) {
   const config = {
     briefChars: 6000,
-    briefParts: 3,
+    // A long transcript is split between at most ten analyst parts.
+    briefParts: 10,
     themes: 4,
     sectionChars: 5000,
     keyPoints: 5,
@@ -320,7 +322,10 @@ export async function runNotesPipeline({ transcript, complete, limits = {}, onSt
 
   // 1. Analyst. A long transcript is read in parts, then the parts are joined.
   mark("Analyst");
-  const parts = chunkText(text, config.briefChars).slice(0, config.briefParts);
+  const needed = Math.ceil(text.length / config.briefChars) || 1;
+  const limit = Math.max(1, Math.min(10, config.briefParts));
+  // Short talk keeps its few parts. A long talk is spread over up to ten.
+  const parts = chunkText(text, needed >= limit ? Math.ceil(text.length / limit) : config.briefChars).slice(0, limit);
   const briefs = [];
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
@@ -434,6 +439,56 @@ const LIST_HEADINGS = [
   [/risks?|concerns?/i, "Risks"],
 ];
 
+// A small model often answers "Task: x / Owner: y / Due: z" instead of one
+// line per item. These patterns fold those runs into a single bullet.
+const FIELD_PATTERNS = [
+  ["text", /^(?:decision|question|risk|task|item|answer)\s*:\s*(.+)$/i],
+  ["owner", /^(?:owner|person|who|assignee|by)\s*:\s*(.+)$/i],
+  ["due", /^(?:due(?:\s*date)?|date|deadline|when)\s*:\s*(.+)$/i],
+];
+
+export function foldLabelLines(lines) {
+  const out = [];
+  let pending = null;
+  const flush = () => {
+    if (!pending) return;
+    const parts = [pending.text, pending.owner, pending.due]
+      .map((value) => (value || "").replace(/[.;,\s]+$/, "").trim())
+      .filter(Boolean);
+    if (parts.length) out.push(parts.join(" — "));
+    pending = null;
+  };
+  for (const line of lines) {
+    const body = line.replace(/^\s*[-*•]\s*/, "").trim();
+    if (!body || /^none\b/i.test(body)) continue;
+    let field = "";
+    let value = "";
+    for (const [name, pattern] of FIELD_PATTERNS) {
+      const match = body.match(pattern);
+      if (match) {
+        field = name;
+        value = match[1].trim();
+        break;
+      }
+    }
+    if (!field) {
+      flush();
+      out.push(body);
+      continue;
+    }
+    if (field === "text") {
+      if (pending?.text) flush();
+      if (!pending) pending = { text: "", owner: "", due: "" };
+      pending.text = value;
+    } else {
+      if (!pending) pending = { text: "", owner: "", due: "" };
+      if (!pending[field]) pending[field] = value;
+    }
+  }
+  flush();
+  return out;
+}
+
 export function extractListBlocks(text) {
   const blocks = [];
   let current = null;
@@ -448,6 +503,9 @@ export function extractListBlocks(text) {
     if (!current) continue;
     const line = raw.trim();
     if (line) current.lines.push(line);
+  }
+  for (const block of blocks) {
+    block.lines = foldLabelLines(block.lines).map((line) => `- ${line}`);
   }
   return blocks.filter((block) => block.lines.length);
 }
@@ -471,9 +529,36 @@ export function normalizeDoc(markdown, { title = "" } = {}) {
 
   text = text
     .split("\n")
-    .map((line) => line.replace(/^(#{4,6})\s+/, "### "))
+    // A stray "Decision: ..." label reads badly; the bullet carries the text.
+    .map((line) =>
+      line
+        .replace(/^(#{4,6})\s+/, "### ")
+        .replace(
+          /^(\s*[-*•]\s+)(?:decision|task|question|risk|owner|person|assignee|due(?:\s*date)?|date)\s*:\s*/i,
+          "$1",
+        ),
+    )
     .join("\n")
     .replace(/([^\n])\n(#{2,3}\s)/g, "$1\n\n$2");
+
+  // A small model echoes the answer shape: "<heading>", "<lists>", and
+  // "- 3 to 5 bullets, ...". None of that belongs in the notes.
+  text = text
+    .replace(/<\/?(?:heading|lists?|brief|transcript|part|candidate|candidates|words|answer|facts|quotes)>/gi, "")
+    .split("\n")
+    .filter(
+      (line) =>
+        !/^\s*[-*\u2022]?\s*\d+\s*(?:to|\u2013|-)\s*\d+\s+(?:short\s+)?(?:bullets?|sentences?|words?|lines?)\b/i.test(line),
+    )
+    .map((line) => (/^#{1,6}\s*$/.test(line) ? "" : line))
+    .join("\n");
+
+  // A writer paragraph that landed under the key points needs its own
+  // heading, so every block in the notes has a title.
+  text = text.replace(
+    /(^##\s+Key points\s*\n(?:[ \t]*-[^\n]*\n)+)[ \t]*\n(?=[^#\n])/m,
+    "$1\n## Discussion\n",
+  );
 
   if (!/^##\s+Summary/im.test(text)) {
     text = `## Summary\n${text}`;

@@ -62,6 +62,7 @@ export default function RecordingSheet({
   notesProvider,
   apiKey,
   cloudModel,
+  notesDepth,
   onClose,
   onChanged,
   onDeleted,
@@ -88,6 +89,7 @@ export default function RecordingSheet({
         provider: notesProvider,
         apiKey,
         model: cloudModel,
+        depth: notesDepth,
         onStage: (name, index) => setStage(index <= 1 ? name : `${name} · agent ${index}`),
       });
     } catch (error) {
@@ -148,6 +150,7 @@ export default function RecordingSheet({
           <div className="rec-meta">
             {formatDate(recording.createdAt)}
             {recording.durationSec > 0 ? ` · ${shortDuration(recording.durationSec)}` : ""}
+            {notes?.engine ? ` · ${notes.engine.startsWith("cloud:") ? "cloud notes" : "notes on this phone"}` : ""}
           </div>
         </div>
         <button className="icon-btn" onClick={share} aria-label="Share">

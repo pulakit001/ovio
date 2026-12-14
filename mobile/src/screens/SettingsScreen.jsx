@@ -244,6 +244,29 @@ export default function SettingsScreen({ settings, update, count, onClearAll }) 
           </button>
         </div>
 
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="label">Notes length</div>
+          <div className="segmented">
+            <button
+              className={`seg${settings.notesDepth !== "quick" ? " active" : ""}`}
+              onClick={() => update({ notesDepth: "detailed" })}
+            >
+              Detailed
+            </button>
+            <button
+              className={`seg${settings.notesDepth === "quick" ? " active" : ""}`}
+              onClick={() => update({ notesDepth: "quick" })}
+            >
+              Quick
+            </button>
+          </div>
+          <div className="tiny">
+            {settings.notesDepth === "quick"
+              ? "Two themes, a short summary and fewer bullets. Fastest on a long talk."
+              : "Up to five themes with subheadings, a longer summary and full lists."}
+          </div>
+        </div>
+
         {settings.notesProvider !== "cloud" ? (
           <div className="stack" style={{ gap: 10 }}>
             {native ? (
