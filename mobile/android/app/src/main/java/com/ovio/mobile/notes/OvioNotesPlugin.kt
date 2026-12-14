@@ -18,8 +18,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * first call copies it out of the app package into app storage (a few
  * seconds), and every call after that uses the copy at once.
  *
- * Tokens arrive as "token" events while the answer is written, and the call
- * resolves with the full Markdown when it is done.
+ * The notes are written by a team of agents (see src/engine/notesAgents.js).
+ * The phone model is asked one agent question at a time: begin() loads the
+ * model, chat() answers one system+user prompt, end() frees the memory. The
+ * older writeNotes() call stays for saved flows.
  */
 @CapacitorPlugin(name = "OvioNotes")
 class OvioNotesPlugin : Plugin() {
@@ -27,6 +29,7 @@ class OvioNotesPlugin : Plugin() {
     private val model = ModelCatalog.notesLlm
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
+    private val answering = AtomicBoolean(false)
     private var destroyed = false
 
     override fun load() {
@@ -84,7 +87,107 @@ class OvioNotesPlugin : Plugin() {
     }
 
     // ---------------------------------------------------------------- //
-    // Writing notes
+    // Agent pipeline
+    // ---------------------------------------------------------------- //
+
+    /** Loads the model once for a whole pipeline of agent calls. */
+    @PluginMethod
+    fun begin(call: PluginCall) {
+        if (!LocalLlm.available) {
+            call.reject("This phone cannot run the notes model. A 64-bit phone is needed.")
+            return
+        }
+        if (!busy.compareAndSet(false, true)) {
+            call.reject("The notes model is still writing the last notes.")
+            return
+        }
+        call.setKeepAlive(true)
+        emit("state", JSObject().put("state", "loading"))
+        executor.execute {
+            try {
+                if (!ModelStore.prepareNotes(model)) {
+                    busy.set(false)
+                    emit("state", JSObject().put("state", "failed"))
+                    call.reject("The notes model could not be unpacked from the app. Install the app again.")
+                    return@execute
+                }
+                if (!LocalLlm.isLoaded) {
+                    val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+                    if (!LocalLlm.load(ModelStore.notesFile(model), model.contextTokens, threads)) {
+                        busy.set(false)
+                        emit("state", JSObject().put("state", "failed"))
+                        call.reject("The notes model could not be loaded. Install the app again.")
+                        return@execute
+                    }
+                }
+                emit("state", JSObject().put("state", "writing"))
+                call.resolve(JSObject().put("ready", true))
+            } catch (t: Throwable) {
+                busy.set(false)
+                emit("state", JSObject().put("state", "failed"))
+                call.reject(messageFor(t))
+            }
+        }
+    }
+
+    /** Answers one agent prompt. */
+    @PluginMethod
+    fun chat(call: PluginCall) {
+        val system = call.getString("system") ?: ""
+        val user = call.getString("user") ?: ""
+        val maxTokens = call.getInt("maxTokens") ?: 600
+        val think = call.getBoolean("think") ?: false
+        if (user.isBlank()) {
+            call.reject("The agent prompt was empty.")
+            return
+        }
+        if (!LocalLlm.isLoaded) {
+            call.reject("The notes model is not loaded. Start the notes again.")
+            return
+        }
+        if (!answering.compareAndSet(false, true)) {
+            call.reject("Another notes agent is still answering.")
+            return
+        }
+        call.setKeepAlive(true)
+
+        executor.execute {
+            try {
+                val prompt = buildPrompt(system, user, think)
+                val sink = object : LocalLlm.Sink {
+                    override fun onToken(text: String) {
+                        if (text.isNotEmpty()) emit("token", JSObject().put("text", text))
+                    }
+
+                    override fun isCancelled(): Boolean = destroyed
+                }
+                val answer = LocalLlm.generate(prompt, maxTokens, sink)
+                call.resolve(JSObject().put("text", cleanAnswer(answer)))
+            } catch (t: Throwable) {
+                call.reject(messageFor(t))
+            } finally {
+                answering.set(false)
+            }
+        }
+    }
+
+    /** Frees the model's memory after the last agent call. */
+    @PluginMethod
+    fun end(call: PluginCall) {
+        executor.execute {
+            try {
+                LocalLlm.unload()
+            } catch (_: Throwable) {
+            } finally {
+                busy.set(false)
+                emit("state", JSObject().put("state", "idle"))
+                call.resolve(JSObject().put("ended", true))
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- //
+    // Single-call notes (kept for old saved flows)
     // ---------------------------------------------------------------- //
 
     @PluginMethod
@@ -148,12 +251,7 @@ class OvioNotesPlugin : Plugin() {
                 )
             } catch (t: Throwable) {
                 emit("state", JSObject().put("state", "idle"))
-                val message = when (t) {
-                    is OutOfMemoryError ->
-                        "This phone ran out of memory while writing the notes. Close other apps and try again."
-                    else -> "The notes model failed: ${t.message ?: t.javaClass.simpleName}"
-                }
-                call.reject(message)
+                call.reject(messageFor(t))
             } finally {
                 busy.set(false)
                 // The model needs about 700 MB. Give the memory back, so the
@@ -172,6 +270,35 @@ class OvioNotesPlugin : Plugin() {
     // ---------------------------------------------------------------- //
     // Internals
     // ---------------------------------------------------------------- //
+
+    private fun buildPrompt(system: String, user: String, think: Boolean): String = buildString {
+        append("<|im_start|>system\n").append(system).append("\n<|im_end|>\n")
+        append("<|im_start|>user\n").append(user).append("\n<|im_end|>\n")
+        append("<|im_start|>assistant\n")
+        if (think) {
+            append(" thinking\n")
+        } else {
+            // An empty think block tells Qwen3 to answer at once.
+            append(" thinking\n\n</think>\n")
+        }
+    }
+
+    private fun cleanAnswer(text: String): String {
+        val afterThink = if (text.contains("</think>")) text.substringAfterLast("</think>") else text
+        return afterThink
+            .replace(Regex("</?think>|<\\|im_(start|end)\\|>"), "")
+            .replace(Regex("^\\s*```[a-z]*\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("```\\s*$"), "")
+            .trim()
+            .trimStart(':', '-', ' ')
+            .trim()
+    }
+
+    private fun messageFor(t: Throwable): String = when (t) {
+        is OutOfMemoryError ->
+            "This phone ran out of memory while writing the notes. Close other apps and try again."
+        else -> "The notes model failed: ${t.message ?: t.javaClass.simpleName}"
+    }
 
     private val progressListener = object : ModelStore.Listener {
         override fun onProgress(target: String, fraction: Float, label: String) {

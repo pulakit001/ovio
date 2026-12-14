@@ -11,13 +11,28 @@ export const DEFAULT_SETTINGS = {
   speechModelId: "english-parakeet",
   notesProvider: "on-device", // "on-device" | "cloud"
   apiKey: "",
-  cloudModel: "openai/gpt-4o-mini",
+  // All cloud choices are free. Auto lets OpenRouter pick a live free model.
+  cloudModel: "openrouter/free",
+  // Extra free models found by "Find free models" in Settings.
+  freeList: [],
 };
+
+// Early builds saved a paid model id. Those need credits, so they failed.
+const OLD_CLOUD_MODELS = new Set([
+  "openai/gpt-4o-mini",
+  "anthropic/claude-3.5-haiku",
+  "google/gemini-flash-1.5",
+]);
 
 export function loadSettings() {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || "null");
-    return { ...DEFAULT_SETTINGS, ...(raw || {}) };
+    const raw = JSON.parse(localStorage.getItem(KEY) || "null") || {};
+    const settings = { ...DEFAULT_SETTINGS, ...raw };
+    if (!settings.cloudModel || OLD_CLOUD_MODELS.has(settings.cloudModel)) {
+      settings.cloudModel = "openrouter/free";
+    }
+    if (!Array.isArray(settings.freeList)) settings.freeList = [];
+    return settings;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

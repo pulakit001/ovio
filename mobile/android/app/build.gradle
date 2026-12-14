@@ -8,11 +8,12 @@ android {
         applicationId "com.ovio.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "1.5"
+        versionCode 7
+        versionName "1.6"
         ndk {
             // Phones only. The speech library ships native code per ABI.
-            abiFilters 'arm64-v8a', 'armeabi-v7a'
+            // The notes model (llama.cpp) is built for 64-bit phones only.
+            abiFilters 'arm64-v8a'
         }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         androidResources {

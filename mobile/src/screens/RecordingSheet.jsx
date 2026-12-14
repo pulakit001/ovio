@@ -6,35 +6,55 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
-import { buildNotes, writeNotes } from "../engine/notes";
+import { buildNotes, modelLabel, writeNotes } from "../engine/notes";
 import { deleteRecording, saveRecording } from "../db";
 import { formatDate, shortDuration } from "../format";
+import Markdown from "../ui/Markdown";
 
-function notesToText(notes) {
-  if (!notes) return "";
-  if (notes.raw) return notes.raw;
-  if (notes.markdown) return notes.markdown;
-  const sections = notes.sections || {};
+function legacyToText(sections) {
   const parts = [];
-  if (sections.overview) parts.push(`OVERVIEW\n${sections.overview}`);
+  if (sections.overview) parts.push(`## Summary\n${sections.overview}`);
+  if (sections.keyPoints?.length) parts.push(`## Key points\n${sections.keyPoints.map((p) => `- ${p}`).join("\n")}`);
+  for (const theme of sections.themes || []) {
+    const lines = [...(theme.paragraphs || []), ...(theme.lines || []).map((line) => `- ${line}`)];
+    if (lines.length) parts.push(`## ${theme.heading}\n${lines.join("\n")}`);
+  }
   const blocks = [
-    ["KEY POINTS", sections.keyPoints],
-    ["DECISIONS", sections.decisions],
-    ["ACTION ITEMS", sections.actions],
-    ["OPEN QUESTIONS", sections.followUps],
+    ["Decisions", sections.decisions],
+    ["Action items", sections.actions],
+    ["Open questions", sections.followUps],
+    ["Risks", sections.risks],
   ];
-  blocks.forEach(([title, list]) => {
-    if (list?.length) parts.push(`${title}\n${list.map((item) => `- ${item}`).join("\n")}`);
-  });
+  for (const [title, list] of blocks) {
+    if (list?.length) parts.push(`## ${title}\n${list.map((item) => `- ${item}`).join("\n")}`);
+  }
   return parts.join("\n\n");
 }
 
-const BLOCKS = [
-  ["Overview", "overview"],
+function notesToText(notes) {
+  if (!notes) return "";
+  if (notes.markdown) return notes.markdown;
+  if (notes.raw) return notes.raw;
+  if (notes.sections) return legacyToText(notes.sections);
+  return "";
+}
+
+function engineLabel(notes) {
+  if (!notes) return "";
+  if (notes.engine === "on-device model") return "the notes team on this phone";
+  if (notes.engine?.startsWith("cloud:")) {
+    return `the free cloud model ${modelLabel(notes.model || notes.engine.slice(6))}`;
+  }
+  return "the on-device writer";
+}
+
+const LEGACY_BLOCKS = [
+  ["Summary", "overview"],
   ["Key points", "keyPoints"],
   ["Decisions", "decisions"],
   ["Action items", "actions"],
   ["Open questions", "followUps"],
+  ["Risks", "risks"],
 ];
 
 export default function RecordingSheet({
@@ -49,6 +69,7 @@ export default function RecordingSheet({
   const [tab, setTab] = useState("notes");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState("");
   const [message, setMessage] = useState(recording.notes?.warning || "");
   const [notes, setNotes] = useState(recording.notes || null);
 
@@ -58,6 +79,7 @@ export default function RecordingSheet({
     if (busy) return;
     setBusy(true);
     setMessage("");
+    setStage("Analyst");
     let warning = "";
     let next;
     try {
@@ -66,6 +88,7 @@ export default function RecordingSheet({
         provider: notesProvider,
         apiKey,
         model: cloudModel,
+        onStage: (name, index) => setStage(index <= 1 ? name : `${name} · agent ${index}`),
       });
     } catch (error) {
       warning = error?.message || "The cloud notes failed, so the phone wrote them instead.";
@@ -75,6 +98,7 @@ export default function RecordingSheet({
     await saveRecording(updated);
     setNotes(updated.notes);
     setMessage(warning);
+    setStage("");
     setBusy(false);
     await onChanged?.();
   };
@@ -110,6 +134,8 @@ export default function RecordingSheet({
   };
 
   const sections = notes?.sections;
+  const hasMarkdown = Boolean(notes?.markdown);
+  const themes = sections?.themes || [];
 
   return (
     <div className="sheet" role="dialog" aria-modal="true" aria-label={recording.title}>
@@ -151,28 +177,45 @@ export default function RecordingSheet({
 
         {tab === "notes" ? (
           <div>
-            {notes?.markdown ? (
-              <div className="markdown">{notes.markdown}</div>
+            {hasMarkdown ? (
+              <Markdown text={notes.markdown} />
             ) : sections ? (
-              BLOCKS.map(([title, key]) => {
-                const value = sections[key];
-                const empty = Array.isArray(value) ? value.length === 0 : !value;
-                if (empty) return null;
-                return (
-                  <div className="note-block" key={key}>
-                    <div className="note-h">{title}</div>
-                    {Array.isArray(value) ? (
+              <>
+                {LEGACY_BLOCKS.map(([title, key]) => {
+                  const value = sections[key];
+                  const empty = Array.isArray(value) ? value.length === 0 : !value;
+                  if (empty) return null;
+                  return (
+                    <div className="note-block" key={key}>
+                      <div className="note-h">{title}</div>
+                      {Array.isArray(value) ? (
+                        <ul className="note-list">
+                          {value.map((item, index) => (
+                            <li key={`${key}-${index}`}>{item}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="note-p">{value}</div>
+                      )}
+                    </div>
+                  );
+                })}
+                {themes.map((theme) => (
+                  <div className="note-block" key={theme.heading}>
+                    <div className="note-h">{theme.heading}</div>
+                    {theme.paragraphs?.length > 0 && (
+                      <div className="note-p">{theme.paragraphs.join(" ")}</div>
+                    )}
+                    {theme.lines?.length > 0 && (
                       <ul className="note-list">
-                        {value.map((item, index) => (
-                          <li key={`${key}-${index}`}>{item}</li>
+                        {theme.lines.map((item, index) => (
+                          <li key={`${theme.heading}-${index}`}>{item}</li>
                         ))}
                       </ul>
-                    ) : (
-                      <div className="note-p">{value}</div>
                     )}
                   </div>
-                );
-              })
+                ))}
+              </>
             ) : (
               <div className="empty">No notes for this recording yet.</div>
             )}
@@ -188,14 +231,15 @@ export default function RecordingSheet({
               </button>
             </div>
 
+            {busy && stage && (
+              <div className="notice" role="status">
+                {stage} is working…
+              </div>
+            )}
+
             <div className="tiny" style={{ marginTop: 12 }}>
-              Written by {
-                notes?.engine === "on-device model"
-                  ? "the notes model on this phone"
-                  : notes?.engine?.startsWith("cloud")
-                  ? notes.engine.replace("cloud:", "")
-                  : "the on-device engine"
-              }.
+              Written by {engineLabel(notes)}
+              {notes?.agents?.length ? ` · ${notes.agents.length} agents` : ""}.
             </div>
           </div>
         ) : (

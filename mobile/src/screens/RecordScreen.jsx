@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ListChecks, Mic, Square, Sparkles, Keyboard } from "lucide-react";
+import { ChevronDown, ListChecks, Mic, Square, Sparkles } from "lucide-react";
 import { createDictation, isNativeApp, speechSupported } from "../engine/speech";
 import {
   DEFAULT_SPEECH_MODEL,
@@ -11,8 +11,6 @@ import {
 import { buildNotes, makeTitle, writeNotes } from "../engine/notes";
 import { newId, saveRecording } from "../db";
 import { clockTime, formatDuration } from "../format";
-
-const MIN_PASTE_CHARS = 20;
 
 export default function RecordScreen({
   lang,
@@ -33,9 +31,7 @@ export default function RecordScreen({
   const [error, setError] = useState("");
   const [log, setLog] = useState([]);
   const [showLog, setShowLog] = useState(false);
-  const [pasteOpen, setPasteOpen] = useState(false);
-  const [pasteText, setPasteText] = useState("");
-  const [pasteBusy, setPasteBusy] = useState(false);
+  const [stage, setStage] = useState("");
 
   // English is built in. The Hindi model is a download, so its readiness
   // decides whether the mic can start.
@@ -63,7 +59,7 @@ export default function RecordScreen({
 
   const refreshModel = useCallback(async () => {
     if (!modelBridgeAvailable()) return;
-    const { models, error } = await getSpeechModels();
+    const { models, error: modelError } = await getSpeechModels();
     const selected =
       models.find((item) => item.id === selectedModelId) || models[0] || null;
     setModel((previous) => ({
@@ -73,14 +69,14 @@ export default function RecordScreen({
       name: selected?.name || previous.name,
       hindi: Boolean(selected && !selected.english),
     }));
-    if (error) appendLog(error);
+    if (modelError) appendLog(modelError);
   }, [selectedModelId, appendLog]);
 
   useEffect(() => {
     refreshModel();
   }, [refreshModel]);
 
-  // A download that finishes while this screen is open unlocks the mic.
+  // A model that becomes ready while this screen is open unlocks the mic.
   useEffect(() => {
     if (!modelBridgeAvailable()) return undefined;
     return onModelEvent((event) => {
@@ -108,9 +104,9 @@ export default function RecordScreen({
   }, [lines, interim]);
 
   const appendLine = (text) => {
-    const clean = String(text || "").trim();
-    if (!clean) return;
-    const next = [...linesRef.current, { t: clockTime(), text: clean }];
+    const cleaned = String(text || "").trim();
+    if (!cleaned) return;
+    const next = [...linesRef.current, { t: clockTime(), text: cleaned }];
     linesRef.current = next;
     setLines(next);
   };
@@ -150,7 +146,7 @@ export default function RecordScreen({
     });
 
     if (!session) {
-      setError("This browser cannot listen. Use the text box below.");
+      setError("This browser cannot listen. Open Ovio on your phone to record.");
       return;
     }
 
@@ -186,6 +182,7 @@ export default function RecordScreen({
     stopRequestedRef.current = true;
     clearInterval(timerRef.current);
     setPhase("saving");
+    setStage("");
     try {
       await sessionRef.current?.stop();
     } catch {}
@@ -214,6 +211,7 @@ export default function RecordScreen({
         provider: notesProvider,
         apiKey,
         model: cloudModel,
+        onStage: (name, index) => setStage(index <= 1 ? name : `${name} · agent ${index}`),
       });
     } catch (noteError) {
       warning = noteError?.message || "The cloud notes failed, so the phone wrote them instead.";
@@ -222,13 +220,13 @@ export default function RecordScreen({
 
     const recording = {
       id: newId(),
-      title: makeTitle(transcript),
+      title: notes?.title || makeTitle(transcript),
       createdAt: Date.now(),
       durationSec,
       lang,
       lines: captured,
       transcript,
-      notes: { ...notes, warning },
+      notes: { ...notes, warning, transcript },
     };
 
     try {
@@ -236,54 +234,13 @@ export default function RecordScreen({
       linesRef.current = [];
       setLines([]);
       setElapsed(0);
+      setStage("");
       setPhase("idle");
       onSaved?.(recording.id);
     } catch (saveError) {
       setPhase("idle");
+      setStage("");
       setError(`Could not save this recording: ${saveError?.message || "unknown error"}`);
-    }
-  };
-
-  const savePasted = async () => {
-    const text = pasteText.replace(/\s+/g, " ").trim();
-    if (text.length < MIN_PASTE_CHARS) {
-      setError("Paste a bit more text first.");
-      return;
-    }
-    setError("");
-    setPasteBusy(true);
-    let warning = "";
-    let notes;
-    try {
-      notes = await buildNotes({
-        transcriptText: text,
-        provider: notesProvider,
-        apiKey,
-        model: cloudModel,
-      });
-    } catch (noteError) {
-      warning = noteError?.message || "The cloud notes failed, so the phone wrote them instead.";
-      notes = writeNotes(text);
-    }
-    const recording = {
-      id: newId(),
-      title: makeTitle(text),
-      createdAt: Date.now(),
-      durationSec: 0,
-      lang,
-      lines: [{ t: clockTime(), text }],
-      transcript: text,
-      notes: { ...notes, warning },
-    };
-    try {
-      await saveRecording(recording);
-      setPasteText("");
-      setPasteOpen(false);
-      onSaved?.(recording.id);
-    } catch (saveError) {
-      setError(`Could not save this note: ${saveError?.message || "unknown error"}`);
-    } finally {
-      setPasteBusy(false);
     }
   };
 
@@ -387,7 +344,12 @@ export default function RecordScreen({
           <div className="display small" style={{ textAlign: "center" }}>
             Writing your notes…
           </div>
-          <div className="tiny">This stays on your phone.</div>
+          <div className="tiny" style={{ textAlign: "center" }}>
+            {stage ? `${stage} is working.` : "The notes team is reading the transcript."}
+          </div>
+          <div className="tiny">
+            {notesProvider === "cloud" ? "Only the transcript leaves your phone." : "This stays on your phone."}
+          </div>
         </div>
       </div>
     );
@@ -397,11 +359,11 @@ export default function RecordScreen({
     <div className="screen">
       <div className="stack" style={{ gap: 8 }}>
         <div className="eyebrow">New recording</div>
-        <h1 className="display">{supported ? "Talk. Ovio writes." : "Notes from text."}</h1>
+        <h1 className="display">{supported ? "Talk. Ovio writes." : "Speech is not available here."}</h1>
         <p className="sub">
           {supported
-            ? "Tap the mic and speak. A real speech model runs on the phone, writes the transcript, and then Ovio makes the notes."
-            : "This browser cannot listen. Paste a transcript below and Ovio writes the notes."}
+            ? "Tap the mic and speak. A real speech model runs on the phone, writes the transcript, and then the notes team makes the notes."
+            : "This browser has no speech engine. Open Ovio on your phone to record."}
         </p>
       </div>
 
@@ -448,41 +410,15 @@ export default function RecordScreen({
           <Sparkles size={16} color="var(--ovio-accent)" />
           <span className="label">Notes engine</span>
           <span className="badge" style={{ marginLeft: "auto" }}>
-            {notesProvider === "cloud" && apiKey ? "Cloud" : "On-device"}
+            {notesProvider === "cloud" && apiKey ? "Free cloud" : "On-device"}
           </span>
         </div>
         <div className="tiny">
           {notesProvider === "cloud" && apiKey
-            ? "A cloud model writes the notes. Only the transcript leaves your phone."
-            : "No account. The notes are written on your phone from the transcript."}
+            ? "The notes team runs on free OpenRouter models. Only the transcript leaves your phone."
+            : "No account. The notes team runs on your phone: an analyst, a planner, writers and an editor."}
         </div>
       </div>
-
-      <button
-        className="btn ghost block"
-        onClick={() => {
-          setPasteOpen((open) => !open);
-          setError("");
-        }}
-      >
-        <Keyboard size={17} />
-        {pasteOpen ? "Close text input" : "Paste a transcript instead"}
-      </button>
-
-      {pasteOpen && (
-        <div className="card stack">
-          <div className="label">Transcript</div>
-          <textarea
-            className="textarea"
-            value={pasteText}
-            onChange={(event) => setPasteText(event.target.value)}
-            placeholder="Paste a transcript, or type the notes you took by hand."
-          />
-          <button className="btn block" onClick={savePasted} disabled={pasteBusy}>
-            {pasteBusy ? "Saving…" : "Write notes and save"}
-          </button>
-        </div>
-      )}
 
       <button className="btn small ghost block" onClick={onOpenSettings}>
         Settings

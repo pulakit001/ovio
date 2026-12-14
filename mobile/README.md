@@ -9,7 +9,7 @@ desktop app in the repository root is not changed.
 | | Desktop | Mobile |
 |---|---|---|
 | Speech engine | NVIDIA Parakeet TDT through a local Python server, 2.5 GB model | NVIDIA Parakeet TDT inside the APK (English), plus Whisper medium inside the APK for Hindi to English |
-| Notes engine | Qwen 2.5 GGUF, 1.1–4.7 GB, or OpenRouter | Qwen3 0.6B (4-bit, 380 MB, inside the APK) through llama.cpp, the extractive writer, or OpenRouter |
+| Notes engine | Qwen 2.5 GGUF, 1.1–4.7 GB, or OpenRouter | A notes team on Qwen3 0.6B (4-bit, 380 MB, inside the APK), the extractive writer, or free OpenRouter models |
 | Storage | JSON files in the app data folder | IndexedDB in the browser |
 | Layout | Window chrome, left sidebar, mouse + keyboard | Bottom tab bar, full-height screens, 44px touch targets, safe-area insets |
 | Install | DMG / EXE / AppImage | Open the URL, or "Add to Home screen" |
@@ -22,6 +22,35 @@ desktop app in the repository root is not changed.
    reads Hindi speech and writes English, so the transcript and the notes are
    in English.
 3. **Notes.** Qwen3 0.6B, 4-bit (Q4_K_M), about 379 MB, through llama.cpp.
+
+## How the notes are written
+
+The notes are not one model answer. Six agents split the work, on the phone and
+in the cloud:
+
+| Agent | Job |
+|---|---|
+| Analyst | Reads the transcript (in parts when it is long) and keeps the facts, names, numbers and exact phrases. |
+| Planner | Groups the talk into 2 to 5 themes with real headings. |
+| Writer | One agent per theme: a short paragraph, bullets, and a subheading only when the theme has two parts. |
+| Registrar | Separates decisions, action items, open questions and risks, with owners and dates only when they were said. |
+| Summary | Writes the summary paragraph and the key points. |
+| Editor | Merges everything, removes repeats and sets the heading levels. |
+
+The result is Markdown with `##` sections and `###` subheadings, which the app
+renders as grouped notes. When a model cannot run, the extractive writer groups
+the transcript into themes with the same headings, so the notes never come out
+as one flat list.
+
+## Free cloud notes
+
+The cloud engine uses free OpenRouter models only. There is one switch, and
+four choices: **Auto** (OpenRouter picks a live free model), GLM 5.3, Gemma 4
+31B and Nemotron 3 Ultra. **Find free models** asks OpenRouter for the current
+free text models, so a model that disappears is replaced. Auto tries the other
+free models when one is busy, so a single provider outage does not lose the
+notes. A key is needed for OpenRouter; the app checks it and says what is wrong
+when it fails.
 
 The APK is about 2.0 GB and needs about 4.2 GB of free space to install.
 There is no download in the app: the English and Hindi models are read from the
@@ -69,8 +98,8 @@ The installed app does not need this: it runs from its own WebView origin.
 4. **Library** holds every recording; search covers titles and transcripts.
 5. **Settings** has theme, speech language and the notes engine.
 
-On browsers without a speech engine (for example Firefox), the Record screen
-offers "Paste a transcript instead". That path still writes notes.
+The Record screen only records. There is no text-paste path: every recording
+starts from the microphone.
 
 ## Build the Android app (APK)
 

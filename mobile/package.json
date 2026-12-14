@@ -1,7 +1,7 @@
 {
   "name": "ovio-mobile",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Ovio Mobile — live transcription and notes on your phone, in the browser",
   "type": "module",
   "scripts": {

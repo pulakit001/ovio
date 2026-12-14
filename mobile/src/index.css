@@ -687,3 +687,239 @@ button:active {
     animation: none;
   }
 }
+
+/* ---- notes: rendered Markdown ---- */
+
+.md {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.md-h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  margin-bottom: 2px;
+}
+
+.md-h2 {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ovio-text-3);
+  margin-top: 14px;
+}
+
+.md-h2:first-child {
+  margin-top: 0;
+}
+
+.md-h3 {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ovio-text);
+  margin-top: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ovio-accent);
+  line-height: 1.35;
+}
+
+.md-p {
+  font-size: 15px;
+  line-height: 1.62;
+  color: var(--ovio-text);
+}
+
+.md-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 0;
+}
+
+.md-list li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ovio-text);
+}
+
+.md-list li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ovio-accent);
+}
+
+.md-list.ordered {
+  counter-reset: md;
+}
+
+.md-list.ordered li {
+  counter-increment: md;
+}
+
+.md-list.ordered li::before {
+  content: counter(md) ".";
+  width: auto;
+  height: auto;
+  top: 0;
+  left: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ovio-accent);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.md-quote {
+  border-left: 2px solid var(--ovio-border-strong);
+  padding-left: 12px;
+  color: var(--ovio-text-2);
+  font-size: 14.5px;
+  line-height: 1.55;
+  font-style: italic;
+}
+
+.md code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--ovio-surface-2);
+}
+
+.md a {
+  color: var(--ovio-accent);
+}
+
+.md-hr {
+  height: 1px;
+  border: none;
+  background: var(--ovio-border);
+}
+
+/* ---- settings: cloud model choices ---- */
+
+.progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ovio-surface-2);
+  overflow: hidden;
+}
+
+.progress > div {
+  height: 100%;
+  background: var(--ovio-accent);
+  transition: width 200ms ease;
+}
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 14px;
+  text-align: left;
+  border-radius: 16px;
+  border: 1px solid var(--ovio-border);
+  background: var(--ovio-surface-2);
+  color: var(--ovio-text);
+  cursor: pointer;
+}
+
+.choice.active {
+  border-color: var(--ovio-accent);
+  background: var(--ovio-accent-soft);
+}
+
+.dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ovio-border-strong);
+  flex-shrink: 0;
+}
+
+.dot.on {
+  border-color: var(--ovio-accent);
+  background: radial-gradient(circle, var(--ovio-accent) 0 42%, transparent 46%);
+}
+
+.choice-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.choice-hint {
+  display: block;
+  font-size: 12px;
+  color: var(--ovio-text-3);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.tag-free {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ovio-accent);
+  background: var(--ovio-accent-soft);
+  border-radius: 999px;
+  padding: 3px 8px;
+  flex-shrink: 0;
+}
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ovio-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.link-btn:disabled {
+  opacity: 0.5;
+}
+
+.key-ok,
+.key-bad {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.key-ok {
+  color: var(--ovio-accent);
+}
+
+.key-bad {
+  color: var(--ovio-red);
+}
