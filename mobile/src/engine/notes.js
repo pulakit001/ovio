@@ -519,6 +519,12 @@ function isJunkListLine(line) {
   if (/^<.*>$/.test(text)) return true;
   if (/^\d+\s*(?:to|-)\s*\d+\s+(?:short\s+)?(?:bullets?|sentences?|lines?)\b/i.test(text)) return true;
   if (/^(owner|task|due date|due|person)\b/i.test(text) && text.length < 80) return true;
+  // The model sometimes repeats a section name in front of the item.
+  if (/^(decisions?|action items?|tasks?|next steps?|questions?|risks?|key points?|summary)\s*:/i.test(text)) return true;
+  if (/and who asked it|the writer'?s? paragraph|same shape|in the order the writer|one paragraph/i.test(text)) return true;
+  if (/^<.*>$/.test(text)) return true;
+  // A clipped sentence ("The main risk.") carries no facts.
+  if (text.split(/\s+/).length < 5) return true;
   return false;
 }
 
@@ -569,12 +575,21 @@ export function repairListSections(markdown, transcriptText) {
     const isKeyPoints = /^key points$/i.test(block.heading);
     if (!isKeyPoints && !LIST_SECTIONS.some(([, name]) => name === key)) continue;
     const name = isKeyPoints ? "keyPoints" : key;
+    // A list that arrived as a subheading still belongs at the top level.
+    block.level = 2;
     const have = bulletsOf(block).filter((line) => !isJunkListLine(line));
     const fallback = (rule[name] || []).filter((line) => !isJunkListLine(line)).slice(0, isKeyPoints ? 5 : 6);
     if (isKeyPoints) loose.push(...paragraphsOf(block));
     const lines = have.length ? have.slice(0, 8) : fallback;
     block.lines = ["", ...(lines.length ? lines.map((line) => `- ${line}`) : ["- None"]), ""];
     seen.add(name);
+  }
+
+  // A heading that is only a placeholder ("<the first theme heading>") marks
+  // a section the model never wrote.
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const block = blocks[index];
+    if (block.level && /^<.*>$/.test(block.heading)) blocks.splice(index, 1);
   }
 
   if (loose.length) {
@@ -628,7 +643,10 @@ export function repairListSections(markdown, transcriptText) {
 
   const body = blocks
     .map((block) => {
-      const inside = block.lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+      // Bullets only belong under a heading. A stray group in the text is
+      // what is left when the model lost its heading.
+      const kept = block.level ? block.lines : block.lines.filter((line) => !isBulletLine(line));
+      const inside = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
       if (!block.level) return inside;
       return `${"#".repeat(block.level)} ${block.heading}${inside ? `\n${inside}` : ""}`;
     })

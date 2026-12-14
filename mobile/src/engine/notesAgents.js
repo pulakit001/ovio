@@ -544,11 +544,13 @@ export function normalizeDoc(markdown, { title = "" } = {}) {
   // A small model echoes the answer shape: "<heading>", "<lists>", and
   // "- 3 to 5 bullets, ...". None of that belongs in the notes.
   text = text
-    .replace(/<\/?(?:heading|lists?|brief|transcript|part|candidate|candidates|words|answer|facts|quotes)>/gi, "")
+    .replace(/<\/?[a-zA-Z][^<>]{0,60}>/g, "")
     .split("\n")
     .filter(
       (line) =>
-        !/^\s*[-*\u2022]?\s*\d+\s*(?:to|\u2013|-)\s*\d+\s+(?:short\s+)?(?:bullets?|sentences?|words?|lines?)\b/i.test(line),
+        !/^\s*[-*\u2022]?\s*\d+\s*(?:to|\u2013|-)\s*\d+\s+(?:short\s+)?(?:bullets?|sentences?|words?|lines?)\b/i.test(line) &&
+        // The model sometimes copies the instructions it was given.
+        !/the writer'?s? paragraph|same shape|in the order the writer|and who asked it|one paragraph|no preamble|each one line|bullet points, no heading/i.test(line),
     )
     .map((line) => (/^#{1,6}\s*$/.test(line) ? "" : line))
     .join("\n");
