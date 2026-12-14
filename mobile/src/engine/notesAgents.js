@@ -331,7 +331,7 @@ export async function runNotesPipeline({ transcript, complete, limits = {}, onSt
     const answer = await complete(ANALYST, user, 600);
     if (answer.trim()) briefs.push(cleanAnswer(answer));
   }
-  const brief = briefs.join("\n\n").slice(0, config.briefChars * 2);
+  const brief = briefs.join("\n\n").slice(0, Math.min(6000, Math.round(config.briefChars * 1.2)));
   if (!brief.trim()) throw new Error("The notes agents could not read this transcript.");
 
   // 2. Planner.
