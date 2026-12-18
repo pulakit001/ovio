@@ -28,10 +28,11 @@ data class DownloadProgress(
 }
 
 /**
- * Downloads Parakeet model files (and Silero VAD) into filesDir/models/.
- * Plain HttpURLConnection + manual redirect follow, so there are no extra
- * network dependencies. Files land as `<name>.part` and are renamed when
- * complete, so an interrupted download never looks finished.
+ * Provides speech model files in filesDir/models/.
+ *
+ * Bundled models live in the APK assets and are copied out on first launch,
+ * so transcription works offline with no download. Optional models can still
+ * be fetched over the network.
  */
 class ModelDownloader(private val context: Context) {
 
@@ -56,6 +57,97 @@ class ModelDownloader(private val context: Context) {
     fun deleteModelDir(option: ModelOption): Boolean =
         modelDir(option).deleteRecursively()
 
+    // ------------------------------------------------------------------ //
+    // Bundled assets
+    // ------------------------------------------------------------------ //
+
+    /** Copies the bundled VAD and all bundled models from the APK assets. */
+    suspend fun prepareBundled(
+        options: List<ModelOption>,
+        onProgress: (label: String, fraction: Float?) -> Unit,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            modelsRoot().mkdirs()
+            if (!isVadComplete()) {
+                onProgress("Preparing voice activity model", null)
+                copyAsset(ModelCatalog.VAD_ASSET_PATH, vadFile(), null)
+            }
+            val needed = options.filter { it.bundled && !isModelComplete(it) }
+            if (needed.isEmpty()) return@runCatching
+
+            val totalBytes = needed.sumOf { option ->
+                option.fileNames.sumOf { rel ->
+                    assetSize("models/${option.directoryName}/$rel")
+                }
+            }.coerceAtLeast(1L)
+
+            val free = modelsRoot().usableSpace
+            if (free in 1 until totalBytes) {
+                throw IOException(
+                    "Not enough free storage. Need ${totalBytes / 1_048_576} MB, " +
+                        "have ${free / 1_048_576} MB."
+                )
+            }
+
+            var doneBytes = 0L
+            needed.forEach { option ->
+                option.fileNames.forEach { rel ->
+                    val target = modelFile(option, rel)
+                    val assetPath = "models/${option.directoryName}/$rel"
+                    val size = assetSize(assetPath)
+                    if (target.length() <= 0) {
+                        val short = rel.substringAfterLast('/')
+                        onProgress(
+                            "Preparing ${option.displayName}: $short",
+                            (doneBytes.toFloat() / totalBytes).coerceIn(0f, 1f),
+                        )
+                        copyAsset(assetPath, target) { copied ->
+                            onProgress(
+                                "Preparing ${option.displayName}: $short",
+                                ((doneBytes + copied).toFloat() / totalBytes).coerceIn(0f, 1f),
+                            )
+                        }
+                    }
+                    doneBytes += size
+                }
+            }
+        }
+    }
+
+    private fun assetSize(assetPath: String): Long = runCatching {
+        context.assets.openFd(assetPath).use { it.length }
+    }.getOrDefault(0L)
+
+    private fun copyAsset(assetPath: String, target: File, onBytes: ((Long) -> Unit)?) {
+        target.parentFile?.mkdirs()
+        val part = File(target.absolutePath + ".part")
+        context.assets.open(assetPath).use { input ->
+            part.outputStream().use { out ->
+                val buffer = ByteArray(1 shl 16)
+                var done = 0L
+                var lastEmit = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    out.write(buffer, 0, read)
+                    done += read
+                    if (onBytes != null && done - lastEmit > 1_048_576) {
+                        lastEmit = done
+                        onBytes(done)
+                    }
+                }
+                onBytes?.invoke(done)
+            }
+        }
+        if (target.exists()) target.delete()
+        if (!part.renameTo(target)) {
+            part.delete()
+            throw IOException("Could not finalize ${target.name}")
+        }
+    }
+
+    // ------------------------------------------------------------------ //
+    // Optional network download
     // ------------------------------------------------------------------ //
 
     suspend fun downloadOption(
@@ -105,6 +197,7 @@ class ModelDownloader(private val context: Context) {
         target: File,
         onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit,
     ) {
+        target.parentFile?.mkdirs()
         val part = File(target.absolutePath + ".part")
         part.outputStream().use { out ->
             var connection: HttpURLConnection? = null

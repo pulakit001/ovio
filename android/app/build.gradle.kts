@@ -12,13 +12,13 @@ android {
         applicationId = "com.ovio.transcribe"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.9.0"
 
-        // sherpa-onnx ships native libs for arm64-v8a / armeabi-v7a / x86 / x86_64.
-        // Keep arm64 (phones) + x86_64 (emulator) and drop the rest to save APK size.
+        // Phones and the test emulator are arm64. Keep only arm64 native libs
+        // to save APK size.
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
@@ -45,6 +45,12 @@ android {
         compose = true
     }
 
+    // Models are already compressed ONNX weights; store them as-is so the
+    // first-launch copy out of the APK is fast.
+    androidResources {
+        noCompress += listOf("onnx")
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -66,4 +72,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // On-device translation to English and language detection.
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
 }

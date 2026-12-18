@@ -7,6 +7,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineQwen3AsrModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
@@ -14,6 +15,7 @@ import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import com.ovio.transcribe.data.ModelCatalog
+import com.ovio.transcribe.data.ModelKind
 import com.ovio.transcribe.data.ModelOption
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
@@ -27,7 +29,7 @@ import kotlin.math.sqrt
  *
  *   mic -> AudioRecord (16 kHz mono)
  *       -> Silero VAD (sherpa-onnx)  -> clean speech segments
- *       -> Parakeet TDT offline recognizer
+ *       -> Qwen3-ASR or Parakeet TDT offline recognizer
  *
  * One worker thread does everything in order, so results are always emitted
  * in chronological sequence:
@@ -36,15 +38,14 @@ import kotlin.math.sqrt
  *    and for all via [Listener.onConfirmedTranscript];
  *  - while you are still speaking, the last ~12 seconds of audio are
  *    re-decoded every few seconds and emitted via [Listener.onPartialTranscript]
- *    so text appears live and grows as you speak. This is the same
- *    "simulated streaming" approach the official sherpa-onnx Parakeet
- *    Android apps use (Parakeet itself is an offline model).
+ *    so text appears live and grows as you speak.
  */
 class StreamingRecognizer(
     context: Context,
     option: ModelOption,
     private val listener: Listener,
     private val asrThreads: Int = 2,
+    private val languageHint: String = "auto",
 ) : AutoCloseable {
 
     interface Listener {
@@ -64,6 +65,7 @@ class StreamingRecognizer(
         File(context.filesDir, ModelCatalog.MODEL_ROOT + "/" + option.directoryName)
     private val vadFile =
         File(context.filesDir, ModelCatalog.MODEL_ROOT + "/" + ModelCatalog.VAD_FILE_NAME)
+    private val isQwen = option.kind == ModelKind.QWEN3
 
     private val recognizer: OfflineRecognizer
     private val vad: Vad
@@ -77,19 +79,42 @@ class StreamingRecognizer(
     private var workerThread: Thread? = null
 
     init {
-        val recognizerConfig = OfflineRecognizerConfig(
-            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE),
-            modelConfig = OfflineModelConfig(
+        val threads =
+            if (isQwen) minOf(4, Runtime.getRuntime().availableProcessors()) else asrThreads
+        val modelConfig = if (isQwen) {
+            OfflineModelConfig(
+                qwen3Asr = OfflineQwen3AsrModelConfig(
+                    convFrontend = File(modelDir, "conv_frontend.onnx").absolutePath,
+                    encoder = File(modelDir, "encoder.int8.onnx").absolutePath,
+                    decoder = File(modelDir, "decoder.int8.onnx").absolutePath,
+                    tokenizer = File(modelDir, "tokenizer").absolutePath,
+                    maxTotalLen = 1024,
+                    maxNewTokens = 256,
+                    temperature = 1e-6f,
+                    topP = 0.8f,
+                    seed = 42,
+                    hotwords = qwenContext(languageHint),
+                ),
+                tokens = "",
+                numThreads = threads,
+                provider = "cpu",
+            )
+        } else {
+            OfflineModelConfig(
                 transducer = OfflineTransducerModelConfig(
                     encoder = File(modelDir, "encoder.int8.onnx").absolutePath,
                     decoder = File(modelDir, "decoder.int8.onnx").absolutePath,
                     joiner = File(modelDir, "joiner.int8.onnx").absolutePath,
                 ),
                 tokens = File(modelDir, "tokens.txt").absolutePath,
-                numThreads = asrThreads,
+                numThreads = threads,
                 provider = "cpu",
                 modelType = "nemo_transducer",
-            ),
+            )
+        }
+        val recognizerConfig = OfflineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE),
+            modelConfig = modelConfig,
             decodingMethod = "greedy_search",
         )
         recognizer = OfflineRecognizer(config = recognizerConfig)
@@ -98,10 +123,11 @@ class StreamingRecognizer(
             sileroVadModelConfig = SileroVadModelConfig(
                 model = vadFile.absolutePath,
                 threshold = 0.5f,
-                minSilenceDuration = 0.45f,
+                minSilenceDuration = 0.35f,
                 minSpeechDuration = 0.25f,
                 windowSize = 512,
-                maxSpeechDuration = 20f,
+                // Shorter segments keep Qwen3-ASR much more accurate.
+                maxSpeechDuration = if (isQwen) 10f else 20f,
             ),
             sampleRate = SAMPLE_RATE,
             numThreads = 1,
@@ -250,8 +276,9 @@ class StreamingRecognizer(
                 if (speechInProgress) {
                     val now = System.currentTimeMillis()
                     val speechDuration = now - speechStartMs
+                    val previewEvery = if (isQwen) QWEN_PREVIEW_INTERVAL_MS else PREVIEW_INTERVAL_MS
                     if (speechDuration >= 1_000 &&
-                        now - lastPreviewMs >= PREVIEW_INTERVAL_MS
+                        now - lastPreviewMs >= previewEvery
                     ) {
                         lastPreviewMs = now
                         val tail = FloatArray(rollingSamples)
@@ -307,7 +334,19 @@ class StreamingRecognizer(
         /** 32 ms — matches Silero VAD's internal window size. */
         const val CHUNK_SAMPLES = 512
         const val PREVIEW_INTERVAL_MS = 2_500L
-        const val PREVIEW_WINDOW_SECONDS = 12
+        const val QWEN_PREVIEW_INTERVAL_MS = 5_000L
+        const val PREVIEW_WINDOW_SECONDS = 8
+
+        /**
+         * Context text for Qwen3-ASR. A clear language hint stops the model
+         * from reading Kannada as Hindi or any other language.
+         */
+        private fun qwenContext(language: String): String = when (language) {
+            "hi" -> "The speaker speaks Hindi. हिन्दी में बोल रहे हैं।"
+            "kn" -> "The speaker speaks Kannada. ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡುತ್ತಿದ್ದಾರೆ."
+            "en" -> "The speaker speaks English."
+            else -> ""
+        }
         const val MAX_QUEUED_CHUNKS = 400 // ~12.8 s of buffered audio max
 
         fun isModelDownloaded(context: Context, option: ModelOption): Boolean {
