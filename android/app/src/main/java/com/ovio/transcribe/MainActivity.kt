@@ -74,7 +74,7 @@ private fun AppRoot(vm: MainViewModel) {
     val pal = LocalOvio.current
     val cfg by vm.cfg.collectAsState()
     val notice by vm.notice.collectAsState()
-    var introMode by remember { mutableStateOf(if (cfg.seenIntro) null else "splash") }
+    var introMode by remember { mutableStateOf<String?>("splash") }
     var lastNotice by remember { mutableStateOf("") }
 
     LaunchedEffect(notice) {
@@ -94,6 +94,7 @@ private fun AppRoot(vm: MainViewModel) {
         if (mode != null) {
             IntroScreen(
                 startAtWelcome = mode == "welcome",
+                firstRun = !cfg.seenIntro,
                 qwenEnabled = cfg.qwenEnabled,
                 onQwenToggle = { enabled -> vm.updateCfg { it.copy(qwenEnabled = enabled) } },
                 onDone = {

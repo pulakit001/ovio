@@ -37,8 +37,6 @@ data class AppCfg(
     val autoNotes: Boolean = true,
     val motion: Boolean = true,
     val seenIntro: Boolean = false,
-    /** True after the user finishes or skips the first-run UI tour. */
-    val seenTour: Boolean = false,
     /** True when the user chose to also unpack Qwen3-ASR on the welcome screen. */
     val qwenEnabled: Boolean = false,
     /** Language hint for Qwen3-ASR: auto, en, hi or kn. */
@@ -138,7 +136,6 @@ object LibraryStore {
                 autoNotes = o.optBoolean("autoNotes", d.autoNotes),
                 motion = o.optBoolean("motion", d.motion),
                 seenIntro = o.optBoolean("seenIntro", d.seenIntro),
-                seenTour = o.optBoolean("seenTour", d.seenTour),
                 qwenEnabled = o.optBoolean("qwenEnabled", d.qwenEnabled),
                 asrLanguage = o.optString("asrLanguage", d.asrLanguage),
                 translateToEnglish = o.optBoolean("translateToEnglish", d.translateToEnglish),
@@ -160,7 +157,6 @@ object LibraryStore {
             .put("autoNotes", cfg.autoNotes)
             .put("motion", cfg.motion)
             .put("seenIntro", cfg.seenIntro)
-            .put("seenTour", cfg.seenTour)
             .put("qwenEnabled", cfg.qwenEnabled)
             .put("asrLanguage", cfg.asrLanguage)
             .put("translateToEnglish", cfg.translateToEnglish)

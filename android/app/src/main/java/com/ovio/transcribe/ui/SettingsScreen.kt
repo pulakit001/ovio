@@ -537,7 +537,7 @@ fun SettingsScreen(
                 .padding(bottom = 32.dp)
                 .clip(RoundedCornerShape(99.dp))
                 .clickable {
-                    vm.updateCfg { AppCfg(seenIntro = it.seenIntro, seenTour = it.seenTour) }
+                    vm.updateCfg { AppCfg(seenIntro = it.seenIntro) }
                     vm.notify("Settings reset")
                 }
                 .padding(vertical = 10.dp),

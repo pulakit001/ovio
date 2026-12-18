@@ -40,8 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
@@ -59,12 +57,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -109,18 +104,20 @@ fun LibraryScreen(
     var sheetOpen by remember { mutableStateOf(false) }
     var sheetKind by remember { mutableStateOf("folder") }
     var moveId by remember { mutableStateOf<String?>(null) }
+    var optionsFolderId by remember { mutableStateOf<String?>(null) }
     var deleteFolderId by remember { mutableStateOf<String?>(null) }
-    var renameFolderId by remember { mutableStateOf<String?>(null) }
-    var renameRecId by remember { mutableStateOf<String?>(null) }
-    var deleteRecId by remember { mutableStateOf<String?>(null) }
 
-    // Screen bounds of tour targets.
-    var settingsBounds by remember { mutableStateOf<Rect?>(null) }
-    var searchBounds by remember { mutableStateOf<Rect?>(null) }
-    var folderBounds by remember { mutableStateOf<Rect?>(null) }
-    var recordBounds by remember { mutableStateOf<Rect?>(null) }
-    val showTour = !cfg.seenTour && currentFolderId == null && detailId == null &&
-        !settingsOpen && !recorderOpen && !sheetOpen
+    fun openRecordingOptions(id: String) {
+        moveId = id
+        sheetKind = "move"
+        sheetOpen = true
+    }
+
+    fun openFolderOptions(id: String) {
+        optionsFolderId = id
+        sheetKind = "folderOptions"
+        sheetOpen = true
+    }
 
     var lastFolder by remember { mutableStateOf<Folder?>(null) }
     var lastRec by remember { mutableStateOf<Recording?>(null) }
@@ -189,7 +186,6 @@ fun LibraryScreen(
                         fg = pal.ink,
                         contentDescription = "Settings",
                         onClick = { settingsOpen = true },
-                        modifier = Modifier.onGloballyPositioned { settingsBounds = it.boundsInRoot() },
                     )
                     CircleButton(
                         icon = Icons.Filled.Add,
@@ -212,7 +208,6 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
-                    .onGloballyPositioned { searchBounds = it.boundsInRoot() }
                     .clip(RoundedCornerShape(18.dp))
                     .background(pal.panel)
                     .padding(horizontal = 16.dp),
@@ -273,19 +268,7 @@ fun LibraryScreen(
                                 zIndex = i + 1f,
                                 motion = cfg.motion,
                                 onClick = { currentFolderId = folder.id },
-                                onEdit = {
-                                    renameFolderId = folder.id
-                                    sheetKind = "renameFolder"
-                                    sheetOpen = true
-                                },
-                                onDelete = {
-                                    deleteFolderId = folder.id
-                                    sheetKind = "deleteFolder"
-                                    sheetOpen = true
-                                },
-                                modifier = if (i == 0) {
-                                    Modifier.onGloballyPositioned { folderBounds = it.boundsInRoot() }
-                                } else Modifier,
+                                onOptions = { openFolderOptions(folder.id) },
                             )
                         }
                     }
@@ -329,16 +312,7 @@ fun LibraryScreen(
                                     detailId = rec.id
                                     detailTab = "notes"
                                 },
-                                onEdit = {
-                                    renameRecId = rec.id
-                                    sheetKind = "renameRecording"
-                                    sheetOpen = true
-                                },
-                                onDelete = {
-                                    deleteRecId = rec.id
-                                    sheetKind = "deleteRecording"
-                                    sheetOpen = true
-                                },
+                                onOptions = { openRecordingOptions(rec.id) },
                             )
                         }
                     }
@@ -371,7 +345,6 @@ fun LibraryScreen(
                 Box(
                     modifier = Modifier
                         .size(54.dp)
-                        .onGloballyPositioned { recordBounds = it.boundsInRoot() }
                         .clip(CircleShape)
                         .background(pal.rec)
                         .clickable {
@@ -411,26 +384,8 @@ fun LibraryScreen(
                         detailId = id
                         detailTab = "notes"
                     },
-                    onDelete = {
-                        deleteFolderId = folder.id
-                        sheetKind = "deleteFolder"
-                        sheetOpen = true
-                    },
-                    onEdit = {
-                        renameFolderId = folder.id
-                        sheetKind = "renameFolder"
-                        sheetOpen = true
-                    },
-                    onEditRec = { recId ->
-                        renameRecId = recId
-                        sheetKind = "renameRecording"
-                        sheetOpen = true
-                    },
-                    onDeleteRec = { recId ->
-                        deleteRecId = recId
-                        sheetKind = "deleteRecording"
-                        sheetOpen = true
-                    },
+                    onOptions = { openFolderOptions(folder.id) },
+                    onOptionsRec = { recId -> openRecordingOptions(recId) },
                 )
             }
         }
@@ -456,16 +411,7 @@ fun LibraryScreen(
                     pal = pal,
                     onTab = { detailTab = it },
                     onBack = { detailId = null },
-                    onMore = {
-                        moveId = rec.id
-                        sheetKind = "move"
-                        sheetOpen = true
-                    },
-                    onRename = {
-                        renameRecId = rec.id
-                        sheetKind = "renameRecording"
-                        sheetOpen = true
-                    },
+                    onMore = { openRecordingOptions(rec.id) },
                     noteBusy = rec.id in noteBusy,
                     onGenerate = { vm.generateNote(rec.id) },
                     onCopy = { label, text -> copyText(label, text) },
@@ -547,42 +493,19 @@ fun LibraryScreen(
                         onCancel = { closeSheet() },
                     )
                 }
-            } else if (sheetKind == "renameFolder") {
-                val folder = folders.firstOrNull { it.id == renameFolderId }
+            } else if (sheetKind == "folderOptions") {
+                val folder = folders.firstOrNull { it.id == optionsFolderId }
                 if (folder != null) {
-                    RenameFolderSheet(
+                    FolderOptionsSheet(
                         folder = folder,
                         onRename = { name ->
                             vm.renameFolder(folder.id, name)
                             closeSheet()
                             vm.notify("Folder renamed")
                         },
-                        onCancel = { closeSheet() },
-                    )
-                }
-            } else if (sheetKind == "renameRecording") {
-                val rec = recs.firstOrNull { it.id == renameRecId }
-                if (rec != null) {
-                    RenameRecordingSheet(
-                        rec = rec,
-                        onRename = { title ->
-                            vm.renameRecording(rec.id, title)
-                            closeSheet()
-                            vm.notify("Recording renamed")
-                        },
-                        onCancel = { closeSheet() },
-                    )
-                }
-            } else if (sheetKind == "deleteRecording") {
-                val rec = recs.firstOrNull { it.id == deleteRecId }
-                if (rec != null) {
-                    DeleteRecordingSheet(
-                        rec = rec,
-                        onConfirm = {
-                            vm.deleteRecording(rec.id)
-                            closeSheet()
-                            if (detailId == rec.id) detailId = null
-                            vm.notify("Recording deleted")
+                        onDelete = {
+                            deleteFolderId = folder.id
+                            sheetKind = "deleteFolder"
                         },
                         onCancel = { closeSheet() },
                     )
@@ -642,47 +565,6 @@ fun LibraryScreen(
             )
         }
 
-        // -------------------------------------------------------------- //
-        // First-run guided tour
-        // -------------------------------------------------------------- //
-        if (showTour) {
-            val steps = buildList {
-                add(
-                    TourStep(
-                        title = "Settings",
-                        body = "Tap this icon to pick the model, language, notes engine and theme.",
-                        target = settingsBounds,
-                    )
-                )
-                add(
-                    TourStep(
-                        title = "Search",
-                        body = "Search all recordings and AI notes by any word.",
-                        target = searchBounds,
-                    )
-                )
-                if (folderBounds != null) {
-                    add(
-                        TourStep(
-                            title = "Folders",
-                            body = "Tap a folder to open it. Tap the pencil to rename it. Tap the bin to delete it.",
-                            target = folderBounds,
-                        )
-                    )
-                }
-                add(
-                    TourStep(
-                        title = "Record",
-                        body = "Tap the red button to record. Ovio writes live text and a note for you.",
-                        target = recordBounds,
-                    )
-                )
-            }
-            TourOverlay(
-                steps = steps,
-                onDone = { vm.updateCfg { it.copy(seenTour = true) } },
-            )
-        }
     }
 }
 
@@ -724,16 +606,14 @@ private fun FolderCard(
     zIndex: Float,
     motion: Boolean,
     onClick: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
+    onOptions: () -> Unit,
 ) {
     val color = folderColor(folder.color)
     val ink = inkOn(folder.color)
     val totalDur = recs.sumOf { it.durSec }
     val last = recs.maxByOrNull { it.time }
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .riseIn(key = folder.id, index = index, enabled = motion, distance = 90f)
             .graphicsZ(zIndex)
@@ -776,30 +656,14 @@ private fun FolderCard(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF17181B))
-                    .clickable(onClick = onEdit),
+                    .clickable(onClick = onOptions),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = "Rename folder",
+                    imageVector = Icons.Outlined.MoreHoriz,
+                    contentDescription = "Folder options",
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF17181B))
-                    .clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Delete,
-                    contentDescription = "Delete folder",
-                    tint = Color.White,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             Spacer(Modifier.width(6.dp))
@@ -845,8 +709,7 @@ private fun RecordingRow(
     folderName: String?,
     motion: Boolean,
     onClick: () -> Unit,
-    onEdit: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null,
+    onOptions: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
@@ -890,43 +753,20 @@ private fun RecordingRow(
                         .height(20.dp),
                 )
             }
-            if (onEdit != null || onDelete != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 8.dp),
+            if (onOptions != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOptions),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (onEdit != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onEdit),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Rename recording",
-                                tint = ink,
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
-                    }
-                    if (onDelete != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onDelete),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = "Delete recording",
-                                tint = ink,
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.MoreHoriz,
+                        contentDescription = "Recording options",
+                        tint = ink,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             } else if (rec.note != null) {
                 Text(
@@ -947,10 +787,8 @@ private fun FolderPanel(
     motion: Boolean,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
-    onDelete: () -> Unit,
-    onEdit: () -> Unit,
-    onEditRec: (String) -> Unit,
-    onDeleteRec: (String) -> Unit,
+    onOptions: () -> Unit,
+    onOptionsRec: (String) -> Unit,
 ) {
     val color = folderColor(folder.color)
     val ink = inkOn(folder.color)
@@ -980,22 +818,13 @@ private fun FolderPanel(
                 contentDescription = "Back",
                 onClick = onBack,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircleButton(
-                    icon = Icons.Outlined.Edit,
-                    bg = Color(0xFF17181B),
-                    fg = Color.White,
-                    contentDescription = "Rename folder",
-                    onClick = onEdit,
-                )
-                CircleButton(
-                    icon = Icons.Outlined.Delete,
-                    bg = Color(0xFF17181B),
-                    fg = Color.White,
-                    contentDescription = "Delete folder",
-                    onClick = onDelete,
-                )
-            }
+            CircleButton(
+                icon = Icons.Outlined.MoreHoriz,
+                bg = Color(0xFF17181B),
+                fg = Color.White,
+                contentDescription = "Folder options",
+                onClick = onOptions,
+            )
         }
         Text(
             text = folder.name,
@@ -1034,8 +863,7 @@ private fun FolderPanel(
                         folderName = null,
                         motion = motion,
                         onClick = { onOpen(rec.id) },
-                        onEdit = { onEditRec(rec.id) },
-                        onDelete = { onDeleteRec(rec.id) },
+                        onOptions = { onOptionsRec(rec.id) },
                     )
                 }
             }
@@ -1054,7 +882,6 @@ private fun DetailOverlay(
     onTab: (String) -> Unit,
     onBack: () -> Unit,
     onMore: () -> Unit,
-    onRename: () -> Unit,
     noteBusy: Boolean,
     onGenerate: () -> Unit,
     onCopy: (String, String) -> Unit,
@@ -1090,22 +917,13 @@ private fun DetailOverlay(
                 contentDescription = "Back",
                 onClick = onBack,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircleButton(
-                    icon = Icons.Outlined.Edit,
-                    bg = Color(0xFF17181B),
-                    fg = Color.White,
-                    contentDescription = "Rename recording",
-                    onClick = onRename,
-                )
-                CircleButton(
-                    icon = Icons.Outlined.MoreHoriz,
-                    bg = Color(0xFF17181B),
-                    fg = Color.White,
-                    contentDescription = "Options",
-                    onClick = onMore,
-                )
-            }
+            CircleButton(
+                icon = Icons.Outlined.MoreHoriz,
+                bg = Color(0xFF17181B),
+                fg = Color.White,
+                contentDescription = "Recording options",
+                onClick = onMore,
+            )
         }
         Text(
             text = rec.title,
@@ -1455,9 +1273,10 @@ private fun DeleteFolderSheet(
 }
 
 @Composable
-private fun RenameFolderSheet(
+private fun FolderOptionsSheet(
     folder: Folder,
     onRename: (String) -> Unit,
+    onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val pal = LocalOvio.current
@@ -1479,167 +1298,52 @@ private fun RenameFolderSheet(
     ) {
         GrabHandle()
         Text(
-            text = "Rename folder",
-            fontSize = 26.sp,
-            letterSpacing = (-1).sp,
-            color = pal.ink,
-            modifier = Modifier.padding(bottom = 14.dp),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(pal.panel)
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            BasicTextField(
-                value = name,
-                onValueChange = { name = it.take(28) },
-                singleLine = true,
-                textStyle = TextStyle(color = pal.ink, fontSize = 17.sp),
-                cursorBrush = SolidColor(pal.ink),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 22.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SheetButton(
-                text = "Cancel",
-                bg = pal.panel,
-                fg = pal.ink,
-                modifier = Modifier.weight(1f),
-                onClick = onCancel,
-            )
-            SheetButton(
-                text = "Save name",
-                bg = pal.ink,
-                fg = pal.bg,
-                modifier = Modifier.weight(1.6f),
-                onClick = { onRename(name) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun RenameRecordingSheet(
-    rec: Recording,
-    onRename: (String) -> Unit,
-    onCancel: () -> Unit,
-) {
-    val pal = LocalOvio.current
-    var name by remember(rec.id) { mutableStateOf(rec.title) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(320)
-        runCatching { focus.requestFocus() }
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-            .background(pal.bg)
-            .imePadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 22.dp)
-            .padding(top = 12.dp, bottom = 24.dp),
-    ) {
-        GrabHandle()
-        Text(
-            text = "Rename recording",
-            fontSize = 26.sp,
-            letterSpacing = (-1).sp,
-            color = pal.ink,
-            modifier = Modifier.padding(bottom = 14.dp),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(pal.panel)
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            BasicTextField(
-                value = name,
-                onValueChange = { name = it.take(60) },
-                singleLine = true,
-                textStyle = TextStyle(color = pal.ink, fontSize = 17.sp),
-                cursorBrush = SolidColor(pal.ink),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 22.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SheetButton(
-                text = "Cancel",
-                bg = pal.panel,
-                fg = pal.ink,
-                modifier = Modifier.weight(1f),
-                onClick = onCancel,
-            )
-            SheetButton(
-                text = "Save name",
-                bg = pal.ink,
-                fg = pal.bg,
-                modifier = Modifier.weight(1.6f),
-                onClick = { onRename(name) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun DeleteRecordingSheet(
-    rec: Recording,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val pal = LocalOvio.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-            .background(pal.bg)
-            .navigationBarsPadding()
-            .padding(horizontal = 22.dp)
-            .padding(top = 12.dp, bottom = 24.dp),
-    ) {
-        GrabHandle()
-        Text(
-            text = "Delete recording?",
-            fontSize = 24.sp,
-            lineHeight = 28.sp,
-            letterSpacing = (-1).sp,
-            color = pal.ink,
-        )
-        Text(
-            text = "\u201C${rec.title}\u201D will be removed from your library. " +
-                "This cannot be undone.",
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            text = "Folder name",
+            fontSize = 13.sp,
             color = pal.mute,
-            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(bottom = 8.dp),
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(pal.panel)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = name,
+                    onValueChange = { name = it.take(40) },
+                    singleLine = true,
+                    textStyle = TextStyle(color = pal.ink, fontSize = 16.sp),
+                    cursorBrush = SolidColor(pal.ink),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(pal.ink)
+                    .clickable(enabled = name.trim().isNotEmpty()) { onRename(name) }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "Save name", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = pal.bg)
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 14.dp),
+                .padding(top = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             SheetButton(
@@ -1650,11 +1354,11 @@ private fun DeleteRecordingSheet(
                 onClick = onCancel,
             )
             SheetButton(
-                text = "Delete",
+                text = "Delete folder",
                 bg = pal.rec,
                 fg = Color.White,
                 modifier = Modifier.weight(1.4f),
-                onClick = onConfirm,
+                onClick = onDelete,
             )
         }
     }
@@ -1717,7 +1421,7 @@ private fun MoveSheet(
                     .height(50.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(pal.ink)
-                    .clickable(enabled = name.trim().isNotEmpty() && name.trim() != rec.title) {
+                    .clickable(enabled = name.trim().isNotEmpty()) {
                         onRename(name)
                     }
                     .padding(horizontal = 16.dp),

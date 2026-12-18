@@ -81,6 +81,7 @@ private const val INK_ON_PASTEL = 0xFF111214
 @Composable
 fun IntroScreen(
     startAtWelcome: Boolean,
+    firstRun: Boolean,
     qwenEnabled: Boolean,
     onQwenToggle: (Boolean) -> Unit,
     onDone: () -> Unit,
@@ -97,7 +98,9 @@ fun IntroScreen(
             .ovioBg(pal),
     ) { p ->
         when (p) {
-            "splash" -> SplashScene(pal) { phase = "welcome" }
+            "splash" -> SplashScene(pal) {
+                if (firstRun) phase = "welcome" else onDone()
+            }
             "welcome" -> WelcomeScene(
                 pal = pal,
                 qwenEnabled = qwenEnabled,

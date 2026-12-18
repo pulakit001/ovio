@@ -238,9 +238,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cfg = _cfg.value
         val useOnline = cfg.notesEngine == "openrouter" && cfg.openRouterKey.isNotBlank()
         if (!useOnline) {
-            updateRecNote(id, LibraryStore.makeNote(rec.text))
-            if (cfg.notesEngine == "openrouter") {
-                _notice.value = "Add an OpenRouter API key in Settings for online notes."
+            if (id in _noteBusy.value) return
+            _noteBusy.update { it + id }
+            viewModelScope.launch {
+                delay(150)
+                val note = runCatching { LibraryStore.makeNote(rec.text) }
+                    .getOrElse { rec.note ?: RecNote() }
+                updateRecNote(id, note)
+                _noteBusy.update { it - id }
+                _notice.value = if (cfg.notesEngine == "openrouter") {
+                    "Add an OpenRouter API key in Settings for online notes."
+                } else {
+                    "AI notes updated"
+                }
             }
             return
         }

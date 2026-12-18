@@ -12,8 +12,8 @@ android {
         applicationId = "com.ovio.transcribe"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.9.0"
+        versionCode = 4
+        versionName = "1.9.1"
 
         // Phones and the test emulator are arm64. Keep only arm64 native libs
         // to save APK size.
