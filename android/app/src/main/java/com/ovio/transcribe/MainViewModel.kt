@@ -602,7 +602,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (cfg.translateEngine == "openrouter" && cfg.openRouterKey.isNotBlank()) {
             return NotesClient.translateToEnglish(cfg.openRouterKey.trim(), text, hint)
         }
-        val local = runCatching { localTranslator.toEnglish(getApplication(), text) }
+        val local = runCatching { localTranslator.toEnglish(getApplication(), text, cfg.asrLanguage) }
         val localText = local.getOrNull()
         if (local.isSuccess && !localText.isNullOrBlank()) return localText
         if (cfg.openRouterKey.isNotBlank()) {
@@ -616,11 +616,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val text = raw.trim()
         if (text.isBlank()) return null
         val low = text.lowercase(Locale.US).trimEnd('.', '!', '?', ' ')
-        // Common silent-audio hallucinations from speech models.
+        // Only drop long, known silent-audio hallucinations. Short real words
+        // ("okay", "thanks", "you") stay so the transcript keeps what was said.
         val noise = setOf(
-            "thank you for watching", "thanks for watching", "thank you", "thanks",
-            "you", "bye", "bye bye", "subtitles by the amara", "yeah", "okay", "ok",
-            "hmm", "um", "uh", "music", "applause",
+            "thank you for watching", "thanks for watching",
+            "subtitles by the amara", "subtitles by amara.org",
         )
         if (low in noise) return null
         if (low.startsWith("subtitles by") || low.startsWith("字幕")) return null
