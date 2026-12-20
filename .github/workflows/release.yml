@@ -43,6 +43,9 @@ jobs:
       - name: Build renderer (vite)
         run: npm run build
 
+      - name: Ensure optional bundled-models dir exists
+        run: mkdir -p bundled-models/models
+
       - name: Build, sign (and notarize if secrets exist)
         run: |
           [ -z "$CSC_LINK" ] && unset CSC_LINK || true
@@ -125,6 +128,10 @@ jobs:
       - name: Build renderer (vite)
         run: npm run build
 
+      - name: Ensure optional bundled-models dir exists
+        shell: bash
+        run: mkdir -p bundled-models/models
+
       - name: Build Windows installer
         run: npx electron-builder --win --publish never
         env:
@@ -169,6 +176,9 @@ jobs:
 
       - name: Build renderer (vite)
         run: npm run build
+
+      - name: Ensure optional bundled-models dir exists
+        run: mkdir -p bundled-models/models
 
       - name: Build Linux packages
         run: npx electron-builder --linux --publish never

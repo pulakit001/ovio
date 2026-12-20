@@ -21,6 +21,7 @@ import { StatTile } from "../ui/kit";
 const COLORS = T;
 const FONT = FONT_T;
 const IS_MAC = typeof window !== "undefined" && window.electronAPI?.platform === "darwin";
+const IS_WIN = typeof window !== "undefined" && window.electronAPI?.platform === "win32";
 
 // Calm monochrome tonal ladder for analytics series (no neon colored icons/borders)
 const DEPT_COLORS_DARK = ["#E6E9EE", "#C2C8D1", "#9FA7B3", "#7F8794", "#626A76", "#4B525D", "#393F48", "#2B3038"];
@@ -491,7 +492,7 @@ export default function AnalyticsOverlay({ kind, deptId, projects, recordingsByS
 
       <div style={{
         height: 54, minHeight: 54, display: "flex", alignItems: "center", gap: 12,
-        padding: `0 20px 0 ${IS_MAC ? 82 : 20}px`,
+        padding: `0 ${IS_WIN ? 148 : 20}px 0 ${IS_MAC ? 82 : 20}px`,
         borderBottom: `1px solid ${COLORS.border}`, background: COLORS.surface,
         WebkitAppRegion: "drag",
         animation: "ovioSlideTop 260ms ease both",

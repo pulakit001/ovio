@@ -916,8 +916,8 @@ button:focus-visible { outline: 2px solid ${COLORS.text}; outline-offset: 2px; }
         <header
           style={{
             position: "relative",
-            height: 52,
-            minHeight: 52,
+            height: 54,
+            minHeight: 54,
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
