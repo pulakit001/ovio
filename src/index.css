@@ -45,6 +45,7 @@ body {
 
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -52,16 +53,24 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--ovio-scroll-thumb, rgba(10, 10, 10, 0.16));
-  border-radius: 2px;
+  background: var(--ovio-scroll-thumb, rgba(128, 128, 128, 0.24));
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--ovio-scroll-thumb-hover, rgba(10, 10, 10, 0.28));
+  background: var(--ovio-scroll-thumb-hover, rgba(128, 128, 128, 0.42));
 }
 
 ::selection {
-  background: var(--ovio-selection, rgba(63, 143, 54, 0.26));
+  background: var(--ovio-selection, rgba(128, 128, 128, 0.22));
+}
+
+button,
+[role="tab"],
+[role="switch"],
+[role="radio"] {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 button:focus-visible,
@@ -70,7 +79,7 @@ a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--ovio-focus, #3f8f36);
+  outline: 1.5px solid var(--ovio-text, #182119);
   outline-offset: 2px;
 }
 

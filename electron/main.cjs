@@ -100,6 +100,8 @@ function createWindow() {
   // only applies to windows that ask for the app menu) so no platform or
   // future default can bring the bar back, not even on Alt.
   removeWindowMenu(mainWindow);
+  mainWindow.on("show", () => removeWindowMenu(mainWindow));
+  mainWindow.on("focus", () => removeWindowMenu(mainWindow));
 
   // When the main window is ready, show it — the in-app entrance animation
   // (App.jsx EntranceVeil) takes it from there.
@@ -179,7 +181,10 @@ app.whenReady().then(() => {
   // The default Electron menu (File/Edit/View/Window/Help) has no place in a
   // single-purpose app: it added a whole extra toolbar row on Windows and
   // Linux. macOS keeps its app menu for standard shortcuts.
-  if (process.platform !== "darwin") Menu.setApplicationMenu(null);
+  if (process.platform !== "darwin") {
+    Menu.setApplicationMenu(null);
+    app.on("browser-window-created", (_event, win) => removeWindowMenu(win));
+  }
 
   // Dock icon follows the system appearance: the light tile in light mode,
   // the near-black tile with white capsules in dark mode. nativeTheme fires
