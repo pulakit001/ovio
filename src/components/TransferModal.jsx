@@ -1,6 +1,12 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Folder, Inbox, Search, MoveRight, X } from "lucide-react";
+import {
+  IconFolder as Folder,
+  IconInbox as Inbox,
+  IconSearch as Search,
+  IconMove as MoveRight,
+  IconClose as X,
+} from "../ui/icons";
 import { FONT, COLORS } from "../ui/theme";
 
 // Slick centered transfer popup (portaled to document.body — the app shell
@@ -55,7 +61,7 @@ export default function TransferModal({ open, currentLabel, targets, onClose, on
       onClick={onClose}
       style={{
         position: "fixed", inset: 0, zIndex: 950,
-        background: "rgba(0,0,0,0.55)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)",
+        background: "rgba(0,0,0,0.5)",
         display: "flex", alignItems: "center", justifyContent: "center", padding: 20,
         animation: "ovioOverlayIn 200ms ease both",
       }}
@@ -65,15 +71,15 @@ export default function TransferModal({ open, currentLabel, targets, onClose, on
         style={{
           width: 430, maxWidth: "94%", maxHeight: "78vh", display: "flex", flexDirection: "column",
           background: COLORS.surface, border: `1px solid ${COLORS.borderStrong}`,
-          borderRadius: 20, boxShadow: "0 30px 90px rgba(0,0,0,0.55)",
+          borderRadius: 14, boxShadow: COLORS.popoverShadow,
           fontFamily: FONT, overflow: "hidden",
-          animation: "ovioStepIn 380ms cubic-bezier(.16,1,.3,1) both",
+          animation: "ovioFadeIn 180ms ease-out both",
         }}
       >
         {/* Header */}
         <div style={{ padding: "16px 18px 12px", borderBottom: `1px solid ${COLORS.border}` }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <MoveRight size={15} color={COLORS.blueBright} />
+            <MoveRight size={15} color={COLORS.textSecondary} />
             <div style={{ fontSize: 14, fontWeight: 700, color: COLORS.text, letterSpacing: -0.2, flex: 1 }}>
               Move recording
             </div>
@@ -109,7 +115,7 @@ export default function TransferModal({ open, currentLabel, targets, onClose, on
         <div style={{ flex: 1, overflowY: "auto", padding: "8px" }}>
           {showGeneral && (
             <TargetRow
-              icon={<Inbox size={14} color={COLORS.blueBright} />}
+              icon={<Inbox size={14} color={COLORS.textSecondary} />}
               name="General Folder"
               sub="Your recording inbox"
               picked={picked?.sid === general.sid}
@@ -121,7 +127,7 @@ export default function TransferModal({ open, currentLabel, targets, onClose, on
           {rest.map((t) => (
             <TargetRow
               key={t.sid}
-              icon={<Folder size={14} color={COLORS.blue} strokeWidth={1.8} />}
+              icon={<Folder size={14} color={COLORS.textSecondary} />}
               name={t.sname}
               sub={t.pname}
               picked={picked?.sid === t.sid}
@@ -152,10 +158,9 @@ function TargetRow({ icon, name, sub, onChoose, picked, disabled, glow }) {
       disabled={disabled}
       style={{
         width: "100%", display: "flex", alignItems: "center", gap: 10, textAlign: "left",
-        border: `1px solid ${active ? COLORS.borderStrong : hover ? COLORS.borderStrong : COLORS.border}`,
+        border: `1px solid ${active ? COLORS.text : hover ? COLORS.borderStrong : COLORS.border}`,
         background: active ? COLORS.selected : hover ? COLORS.surface2 : "transparent",
-        borderColor: active ? "rgba(198,245,95,0.5)" : COLORS.border,
-        borderRadius: 12, padding: "9px 11px", cursor: disabled ? "default" : "pointer",
+        borderRadius: 11, padding: "9px 11px", cursor: disabled ? "default" : "pointer",
         fontFamily: FONT, marginBottom: 4, opacity: disabled ? 0.35 : 1,
         transform: active ? "scale(1.015)" : "scale(1)",
         transition: "border-color 160ms ease, background 160ms ease, box-shadow 200ms ease, transform 200ms cubic-bezier(.16,1,.3,1), opacity 160ms ease",
@@ -174,10 +179,10 @@ function TargetRow({ icon, name, sub, onChoose, picked, disabled, glow }) {
       </div>
       {glow && (
         <span style={{
-          fontSize: 8.5, fontWeight: 700, letterSpacing: "0.05em", color: COLORS.blueBright,
-          background: COLORS.accentSoft, borderRadius: 999, padding: "2px 7px", flexShrink: 0,
+          fontSize: 10, fontWeight: 600, letterSpacing: "0.06em", color: COLORS.textTertiary,
+          textTransform: "uppercase", flexShrink: 0,
         }}>
-          INBOX
+          Inbox
         </span>
       )}
       <MoveRight

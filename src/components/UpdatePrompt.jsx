@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { FONT, COLORS } from "../ui/theme";
+import { FONT, COLORS, CTA } from "../ui/theme";
 
 // UpdatePrompt — the app's update + remote-message popup.
 //
@@ -56,31 +56,29 @@ export default function UpdatePrompt() {
         display: "flex", alignItems: "flex-end", justifyContent: "flex-end",
         padding: 22,
         background: "rgba(0,0,0,0.32)",
-        backdropFilter: "blur(3px)",
-        WebkitBackdropFilter: "blur(3px)",
-        animation: "fadeUi 0.2s ease both",
+        animation: "fadeUi 0.16s ease both",
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: 340,
+          width: 344,
           background: COLORS.surface,
           border: `1px solid ${COLORS.borderStrong}`,
-          borderRadius: 16,
-          boxShadow: "0 24px 70px rgba(0,0,0,0.6)",
-          padding: "18px 18px 16px",
+          borderRadius: 14,
+          boxShadow: COLORS.popoverShadow,
+          padding: "16px 16px 14px",
           fontFamily: FONT,
-          animation: "popUpdate 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both",
+          animation: "fadeUi 0.18s ease-out both",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 10 }}>
           <div style={{
-            width: 30, height: 30, borderRadius: 8, flex: "none",
-            background: COLORS.accentSoft,
-            border: "1px solid rgba(10,132,255,0.4)",
+            width: 30, height: 30, borderRadius: "var(--ovio-radius-tile, 8px)", flex: "none",
+            background: COLORS.surfaceWell,
+            border: `1px solid ${COLORS.borderStrong}`,
             display: "grid", placeItems: "center",
-            fontSize: 14, color: COLORS.blueBright, fontWeight: 700,
+            fontSize: 14, color: COLORS.text, fontWeight: 700,
           }}>
             {isUpdate ? "↑" : "●"}
           </div>
@@ -105,10 +103,10 @@ export default function UpdatePrompt() {
               <button
                 onClick={() => open(card.url)}
                 style={{
-                  flex: 1, padding: "8px 12px", borderRadius: 10, cursor: "pointer",
-                  border: "1px solid transparent",
-                  background: `linear-gradient(180deg, ${COLORS.blueBright}, ${COLORS.blue})`,
-                  color: "#fff", fontSize: 13, fontWeight: 600, fontFamily: FONT,
+                  flex: 1, padding: "8px 12px", borderRadius: 9, cursor: "pointer",
+                  border: "none",
+                  background: CTA.bg,
+                  color: CTA.fg, fontSize: 13, fontWeight: 600, fontFamily: FONT,
                   letterSpacing: "-0.005em",
                 }}
               >
@@ -132,10 +130,10 @@ export default function UpdatePrompt() {
                 <button
                   onClick={() => open(card.ctaUrl)}
                   style={{
-                    flex: 1, padding: "8px 12px", borderRadius: 10, cursor: "pointer",
-                    border: "1px solid transparent",
-                    background: `linear-gradient(180deg, ${COLORS.blueBright}, ${COLORS.blue})`,
-                    color: "#fff", fontSize: 13, fontWeight: 600, fontFamily: FONT,
+                    flex: 1, padding: "8px 12px", borderRadius: 9, cursor: "pointer",
+                    border: "none",
+                    background: CTA.bg,
+                    color: CTA.fg, fontSize: 13, fontWeight: 600, fontFamily: FONT,
                   }}
                 >
                   {card.ctaLabel}

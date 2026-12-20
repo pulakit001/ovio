@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("electronAPI", {
   platform: process.platform,
+  startAtWelcome: process.env.OVIO_START_WELCOME === "1",
   // Durable library storage — atomic JSON files in userData/library/.
   // The renderer's localStorage is a cache; the disk store is the truth.
   store: {
@@ -15,12 +16,19 @@ contextBridge.exposeInMainWorld("electronAPI", {
   userName: () => ipcRenderer.invoke("app:userName"),
   parakeetAPI: {
     status: () => ipcRenderer.invoke("parakeet:status"),
-    installEngine: () => ipcRenderer.invoke("parakeet:installEngine"),
-    downloadWeights: () => ipcRenderer.invoke("parakeet:downloadWeights"),
-    // Single press: engine install + model download together.
-    setup: () => ipcRenderer.invoke("parakeet:setup"),
+    installEngine: (modelId) => ipcRenderer.invoke("parakeet:installEngine", modelId),
+    downloadWeights: (modelId) => ipcRenderer.invoke("parakeet:downloadWeights", modelId),
+    // Single press: engine install + that model's download together.
+    setup: (modelId) => ipcRenderer.invoke("parakeet:setup", modelId),
+    // Pick which local checkpoint the sidecar serves ("parakeet" | "nemotron").
+    setModel: (modelId) => ipcRenderer.invoke("parakeet:setModel", modelId),
     ensureServer: () => ipcRenderer.invoke("parakeet:ensureServer"),
     transcribeFile: (filePath) => ipcRenderer.invoke("parakeet:transcribeFile", filePath),
+    // Offline Hindi <-> English translation and the optional Hindi pack.
+    translate: (text, direction) => ipcRenderer.invoke("parakeet:translate", text, direction),
+    translationStatus: () => ipcRenderer.invoke("parakeet:translationStatus"),
+    downloadTranslation: (id) => ipcRenderer.invoke("parakeet:downloadTranslation", id),
+    setupHindiPack: () => ipcRenderer.invoke("parakeet:setupHindiPack"),
     onStatus: (cb) => {
       const listener = (_e, status) => cb(status);
       ipcRenderer.on("parakeet:status", listener);

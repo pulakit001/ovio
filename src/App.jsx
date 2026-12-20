@@ -3,73 +3,94 @@ import Recorder from "./screens/Recorder";
 import Dashboard from "./screens/Dashboard";
 import Onboarding from "./screens/Onboarding";
 import Settings from "./screens/Settings";
+
 import { LocalAiSetupModal } from "./ui/LocalAiSetupModal";
 import CommandPalette from "./components/CommandPalette";
 import UpdatePrompt from "./components/UpdatePrompt";
 import GuidedTour from "./components/GuidedTour";
-import { LayoutDashboard, Mic, Settings as SettingsIcon, Download, Check, Search, Moon, Sun } from "lucide-react";
+import {
+  IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
+  IconCommand,
+  IconDownload,
+  IconFolder,
+  IconHome,
+  IconInbox,
+  IconMic,
+  IconMoon,
+  IconOverview,
+  IconPlus,
+  IconSearch,
+  IconSun,
+  IconTune,
+} from "./ui/icons";
 import usePersistence, { ensureLoaded, writeStore } from "./hooks/usePersistence";
 import { SettingsProvider, useSettings } from "./context/SettingsContext";
-import { FONT, COLORS, GRADIENTS, applyTheme, CTA, isLight } from "./ui/theme";
+import { FONT, COLORS, applyTheme, CTA, isLight, themeSwitchFx, RADIUS } from "./ui/theme";
 import { IconButton } from "./ui/kit";
-import * as T from "./ui/theme";
+import ThemeMenu from "./ui/ThemeMenu";
+import { cornerTokens, iconWeightValue, normalizeCustomization, orderProjects } from "./ui/customization";
 import { ANIM_CSS } from "./ui/anim";
 
-// The window's chrome is three things: a wordmark, a floating icon pill, and
-// one appearance toggle. Nothing else competes for attention.
+const GENERAL_PROJECT_ID = "general-folder-project";
+const GENERAL_SUB_ID = "general-folder-sub";
+
 const NAV_ITEMS = [
-  { id: "dashboard", icon: <LayoutDashboard size={17} strokeWidth={1.9} />, label: "Dashboard" },
-  { id: "recorder", icon: <Mic size={17} strokeWidth={1.9} />, label: "Recorder" },
-  { id: "settings", icon: <SettingsIcon size={17} strokeWidth={1.9} />, label: "Settings" },
+  { id: "dashboard", icon: IconOverview, label: "Dashboard" },
+  { id: "recorder", icon: IconMic, label: "Recorder" },
+  { id: "settings", icon: IconTune, label: "Settings" },
 ];
 
-// Brand mark: a small waveform glyph — Ovio turns speech into signal.
-function Logomark() {
+// Brand mark: crisp monochrome waveform glyph.
+function Logomark({ size = 18 }) {
   return (
-    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden>
-      <rect x="2" y="7" width="2.4" height="6" rx="1.2" fill={COLORS.text} />
-      <rect x="6.2" y="3.6" width="2.4" height="12.8" rx="1.2" fill={COLORS.text} />
-      <rect x="10.4" y="6" width="2.4" height="8" rx="1.2" fill={COLORS.accent} />
-      <rect x="14.6" y="8.4" width="2.4" height="3.2" rx="1.2" fill={COLORS.text} />
+    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" aria-hidden>
+      <rect x="2" y="7" width="2.4" height="6" rx="0.8" fill="currentColor" opacity="0.72" />
+      <rect x="6.2" y="3.5" width="2.4" height="13" rx="0.8" fill="currentColor" />
+      <rect x="10.4" y="5.8" width="2.4" height="8.4" rx="0.8" fill="currentColor" opacity="0.9" />
+      <rect x="14.6" y="8.2" width="2.4" height="3.6" rx="0.8" fill="currentColor" opacity="0.55" />
     </svg>
   );
 }
 
-const MODEL_LABELS = { "qwen2.5-1.5b": "Qwen 2.5 · 1.5B", "qwen2.5-3b": "Qwen 2.5 · 3B", "qwen2.5-7b": "Qwen 2.5 · 7B" };
+const MODEL_LABELS = {
+  "qwen2.5-3b": "Small · Qwen 2.5 3B",
+  "qwen3-8b": "Medium · Qwen 3 8B",
+  "qwen3-14b": "Large · Qwen 3 14B",
+};
+const STT_LABELS = { parakeet: "Parakeet TDT", qwen3: "Qwen3 ASR", nemotron: "Nemotron 3.5" };
 
-// The onboarding walkthrough. Each step names the view it belongs to and a
-// data-tour anchor in that view; the shell switches tabs before the spotlight
-// measures, so the tour can cross Dashboard → Recorder → Settings.
 const TOUR_STEPS = [
   {
     view: "dashboard",
     target: '[data-tour="nav"]',
-    title: "This is your whole app",
-    body: "Dashboard, Recorder and Settings live in this pill. Everything else stays out of the way.",
+    title: "Your workspace rail",
+    body: "Switch between Dashboard, Recorder and Settings from the sidebar. Your projects and engine status stay within reach.",
   },
   {
     view: "dashboard",
     target: '[data-tour="record"]',
     title: "Start recording",
-    body: "One click opens the recorder, where you can start a new recording.",
+    body: "One click opens the recorder stage, where you can capture audio with live on-device transcription.",
   },
   {
     view: "dashboard",
     target: '[data-tour="ask"]',
     title: "Ask across every recording",
-    body: "Ask in plain language and Ovio answers using transcripts, your notes and AI notes from the whole library — with citations.",
+    body: "Ask in plain language and Ovio answers using transcripts, your notes and AI notes from the whole library, with citations.",
   },
   {
     view: "dashboard",
     target: '[data-tour="projects"]',
     title: "Your library",
-    body: "Every recording lives in a project folder. Open one to see the recordings inside, or move items between folders.",
+    body: "Every recording lives in a project folder. View them as cards, a chronological timeline, or a structured table.",
   },
   {
     view: "dashboard",
     target: '[data-tour="search"]',
     title: "Search everything",
-    body: "⌘K searches titles, transcripts, AI notes, projects and vault files. It also jumps between views.",
+    body: "⌘K searches titles, transcripts, AI notes, projects and vault files, and jumps between views.",
   },
   {
     view: "recorder",
@@ -81,18 +102,36 @@ const TOUR_STEPS = [
     view: "recorder",
     target: '[data-tour="recorder-stage"]',
     title: "Pick a folder to record into",
-    body: "Choose a folder from the sidebar, or make a project first. Press record and the live transcript and AI notes fill the right side.",
+    body: "Choose a folder from the sidebar, or make a project first. Press record and the live transcript and AI notes fill the panel.",
   },
   {
     view: "settings",
     target: '[data-tour="settings-appearance"]',
     title: "Make it yours",
-    body: "Switch light or dark, tune animation, and replay this tour any time. AI keys and transcription models live further up this page.",
+    body: "Switch themes, customize every screen deeply, tune AI models and skills, and replay this tour any time.",
   },
 ];
 
 function genId() {
   return Math.random().toString(36).slice(2, 10);
+}
+
+function fmtCompactDur(sec) {
+  if (!sec || sec <= 0) return "0m";
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return `${Math.max(1, m)}m`;
+}
+
+function fmtLastDate(ts) {
+  if (!ts) return "No sessions yet";
+  const d = new Date(ts);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) {
+    return `Today, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  }
+  return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 }
 
 function AppShell() {
@@ -114,29 +153,31 @@ function AppShell() {
   const [mode, setModeState] = useState(settings?.mode || "local");
   const [localSttModel, setLocalSttModelState] = useState(settings?.localSttModel || "parakeet");
   const [aiProvider, setAiProviderState] = useState(settings?.aiProvider || "cloud");
-  const [localLlmModel, setLocalLlmModelState] = useState(settings?.localLlmModel || "qwen2.5-3b");
+  const [openrouterModel, setOpenrouterModelState] = useState(settings?.openrouterModel || "auto");
+  const [localLlmModel, setLocalLlmModelState] = useState(settings?.localLlmModel || "qwen3-8b");
   const [localAiSetupId, setLocalAiSetupId] = useState(null);
   const [importRef, setImportRef] = useState(null);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [recStatus, setRecStatus] = useState(null);
-  // Universal search (⌘K): one palette over recordings, notes, files, projects.
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
-  // Onboarding ends in a guided spotlight tour; Settings can replay it.
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState("transcription");
   const [tourOpen, setTourOpen] = useState(false);
-  // Setup fades out over the app instead of cutting to it. The flag keeps the
-  // overlay mounted for the length of the fade, then the gate below drops it.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarNewProject, setSidebarNewProject] = useState(false);
+  const [sidebarNewName, setSidebarNewName] = useState("");
+  const [sttStatus, setSttStatus] = useState(null);
+  const [osFirstName, setOsFirstName] = useState("");
+
+  const [welcomePreview, setWelcomePreview] = useState(() => Boolean(window.electronAPI?.startAtWelcome));
   const [onboardingExiting, setOnboardingExiting] = useState(false);
-  const ONBOARDING_FADE_MS = 760;
-  // The ask-bar hands its text to the palette so "search" and "ask" are the
-  // same surface with different entry points.
+  const ONBOARDING_FADE_MS = 680;
+
   const openSearch = useCallback((q = "") => {
     setPaletteQuery(typeof q === "string" ? q : "");
     setPaletteOpen(true);
   }, []);
-  // Vault metadata (per-subfolder file attachments) lives here so both the
-  // recorder and the ⌘K palette can see it. Binaries stay in userData/files,
-  // metadata lives in the durable disk store (was: localStorage).
+
   const [vaultBySub, setVaultBySubState] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -152,29 +193,44 @@ function AppShell() {
     });
   }, []);
 
-  // Keep local UI state in sync with persisted settings once loaded.
+  useEffect(() => {
+    const api = window.electronAPI?.parakeetAPI;
+    if (!api) return undefined;
+    let alive = true;
+    api.status?.().then((st) => { if (alive && st) setSttStatus(st); }).catch(() => {});
+    const off = api.onStatus?.((st) => { if (alive && st) setSttStatus(st); });
+    return () => { alive = false; off?.(); };
+  }, []);
+
+  useEffect(() => {
+    if (settings?.userName) return undefined;
+    let alive = true;
+    window.electronAPI?.userName?.()
+      .then((full) => {
+        const first = String(full || "").trim().split(/\s+/)[0] || "";
+        if (alive && first) setOsFirstName(first.charAt(0).toUpperCase() + first.slice(1));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [settings?.userName]);
+
   useEffect(() => {
     if (!settings) return;
     setModeState(settings.mode || "local");
     setLocalSttModelState(settings.localSttModel || "parakeet");
     setAiProviderState(settings.aiProvider || "cloud");
-    setLocalLlmModelState(settings.localLlmModel || "qwen2.5-3b");
+    setOpenrouterModelState(settings.openrouterModel || "auto");
+    setLocalLlmModelState(settings.localLlmModel || "qwen3-8b");
   }, [settings]);
 
-  // Local notes can be chosen during onboarding and downloaded in the
-  // background. If the user reaches for AI before it is ready, bring back a
-  // focused progress panel for that exact selected model.
   useEffect(() => {
     const openSetup = (event) => {
-      setLocalAiSetupId(event.detail?.modelId || settings?.localLlmModel || "qwen2.5-3b");
+      setLocalAiSetupId(event.detail?.modelId || settings?.localLlmModel || "qwen3-8b");
     };
     window.addEventListener("ovio:local-ai-required", openSetup);
     return () => window.removeEventListener("ovio:local-ai-required", openSetup);
   }, [settings?.localLlmModel]);
 
-  // Recorder is kept mounted (so a live session survives switching views)
-  // but we restart its entrance animation every time it becomes visible by
-  // flipping between two identical keyframes (animationName swap).
   const [recN, setRecN] = useState(0);
   const openRecorder = useCallback(() => {
     setRecN((n) => n + 1);
@@ -185,8 +241,6 @@ function AppShell() {
     setView(id);
   }, []);
 
-  // The tour crosses tabs; switch the view before each step's spotlight is
-  // measured. `goView` restarts the recorder entrance animation each time.
   const handleTourIndex = useCallback((index) => {
     const next = TOUR_STEPS[index];
     if (!next?.view) return;
@@ -200,7 +254,6 @@ function AppShell() {
     if (startRecording) openRecorder();
   }, [update, openRecorder]);
 
-  // ⌘, jumps to Settings; ⌘K opens the universal search palette.
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
@@ -215,10 +268,6 @@ function AppShell() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // Setup dissolves into the app rather than snapping to it: the overlay is
-  // faded first (it sits above the already-mounted shell), then the gate is
-  // cleared. Keeping the shell mounted underneath is what makes the reveal
-  // show the real Dashboard instead of an empty window.
   const fadeOutOnboarding = useCallback(
     () => new Promise((resolve) => {
       setOnboardingExiting(true);
@@ -230,21 +279,22 @@ function AppShell() {
   const handleOnboardingComplete = useCallback(async () => {
     await fadeOutOnboarding();
     await refresh();
+    setWelcomePreview(false);
     setView("dashboard");
-    // Hand off from setup straight into the walkthrough.
     setTourOpen(true);
     setOnboardingExiting(false);
   }, [fadeOutOnboarding, refresh]);
 
   const handleOnboardingSkip = useCallback(async () => {
     await fadeOutOnboarding();
-    await window.settingsAPI.update({ onboardingSkipped: true, onboardingComplete: true, mode: mode });
-    // Refresh the context so the onboarding gate reads the new flags —
-    // without this, skipping left the setup screen mounted.
-    await refresh();
+    if (!settings?.onboardingComplete) {
+      await window.settingsAPI?.update?.({ onboardingSkipped: true, onboardingComplete: true, mode });
+      await refresh();
+    }
+    setWelcomePreview(false);
     setView("dashboard");
     setOnboardingExiting(false);
-  }, [fadeOutOnboarding, mode, refresh]);
+  }, [fadeOutOnboarding, mode, refresh, settings?.onboardingComplete]);
 
   const setMode = useCallback((m) => {
     setModeState(m);
@@ -262,12 +312,16 @@ function AppShell() {
     update({ aiProvider: p });
   }, [update]);
 
+  const setOpenrouterModel = useCallback((m) => {
+    setOpenrouterModelState(m);
+    update({ openrouterModel: m });
+  }, [update]);
+
   const setLocalLlmModel = useCallback((m) => {
     setLocalLlmModelState(m);
     update({ localLlmModel: m });
   }, [update]);
 
-  // Fully local preset: on-device Parakeet STT + Ovio's local GGUF runtime.
   const setFullyLocal = useCallback(() => {
     setModeState("local");
     setAiProviderState("localOnly");
@@ -280,37 +334,131 @@ function AppShell() {
     if (file) importData(file);
   };
 
-  // Theme mode: applyTheme mutates the live COLORS object in place. Running
-  // it DURING render (memoized on the mode) means the styles computed for
-  // this same pass already use the new palette; an effect ran after commit
-  // and left the UI one render behind, so toggling looked broken.
   useMemo(() => {
     applyTheme(settings?.theme || "light");
   }, [settings?.theme]);
 
+  const custom = useMemo(() => normalizeCustomization(settings?.customization), [settings?.customization]);
+  const shellCfg = custom.shell;
+  const corners = cornerTokens(shellCfg.corners);
+  const iconStroke = iconWeightValue(shellCfg.iconWeight);
+
+  // Push global customization tokens onto :root so every screen obeys immediately.
+  useEffect(() => {
+    const r = document.documentElement.style;
+    r.setProperty("--ovio-icon-stroke", String(iconStroke));
+    r.setProperty("--ovio-radius-card", `${corners.card}px`);
+    r.setProperty("--ovio-radius-panel", `${corners.panel}px`);
+    r.setProperty("--ovio-radius-tile", `${corners.tile}px`);
+    r.setProperty("--ovio-radius-chip", `${corners.chip}px`);
+    r.setProperty(
+      "--ovio-shadow-card",
+      shellCfg.depth === "flat"
+        ? "none"
+        : shellCfg.depth === "elevated"
+          ? (isLight() ? "0 4px 10px rgba(16,24,20,0.06), 0 18px 36px -18px rgba(16,24,20,0.16)" : "0 1px 0 rgba(255,255,255,0.04) inset, 0 22px 44px -16px rgba(0,0,0,0.72)")
+          : COLORS.cardShadow
+    );
+    const borderOpacity = shellCfg.borders === "quiet" ? 0.06 : shellCfg.borders === "crisp" ? 0.2 : (isLight() ? 0.1 : 0.085);
+    const borderStrongOpacity = shellCfg.borders === "quiet" ? 0.13 : shellCfg.borders === "crisp" ? 0.34 : (isLight() ? 0.22 : 0.18);
+    r.setProperty("--ovio-border", isLight() ? `rgba(24,33,25,${borderOpacity})` : `rgba(242,244,247,${borderOpacity})`);
+    r.setProperty("--ovio-border-strong", isLight() ? `rgba(24,33,25,${borderStrongOpacity})` : `rgba(242,244,247,${borderStrongOpacity})`);
+  }, [iconStroke, corners.card, corners.panel, corners.tile, corners.chip, shellCfg.depth, shellCfg.borders, settings?.theme]);
+
+  const shellStats = useMemo(() => {
+    let count = 0;
+    let totalDuration = 0;
+    let latestAt = 0;
+    for (const recs of Object.values(recordingsBySub || {})) {
+      for (const r of recs || []) {
+        count += 1;
+        totalDuration += r.duration || 0;
+        if ((r.createdAt || 0) > latestAt) latestAt = r.createdAt || 0;
+      }
+    }
+    return { count, totalDuration, latestAt };
+  }, [recordingsBySub]);
+
+  const sidebarProjects = useMemo(() => {
+    const filtered = (projects || []).filter((p) => p && p.id !== GENERAL_PROJECT_ID);
+    return orderProjects(filtered, custom.home.order).slice(0, 7).map((p) => {
+      const total = (p.subprojects || []).reduce((acc, s) => acc + ((recordingsBySub?.[s.id] || []).length), 0);
+      return { ...p, total };
+    });
+  }, [projects, custom.home.order, recordingsBySub]);
+
+  const generalCount = (recordingsBySub?.[GENERAL_SUB_ID] || []).length;
+  const userName = String(settings?.userName || "").trim() || osFirstName;
+
   if (loading || vaultBySub === null) {
     return (
-      <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", background: COLORS.windowBg, fontFamily: FONT }}>
-        <div style={{ fontSize: 13, color: COLORS.textTertiary }}>Loading…</div>
+      <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: COLORS.windowBg, fontFamily: FONT }}>
+        <div style={{ fontSize: 13, color: COLORS.textTertiary }}>Loading workspace…</div>
       </div>
     );
   }
 
-  // Onboarding gating: only when NOT complete AND not skipped — but the app
-  // shell below is always mounted. Setup is drawn as a full-window overlay on
-  // top, so finishing it can fade the overlay away and reveal the real app
-  // (and the Recorder is already mounted for the ambient hotkey either way).
   const onboardingGated = !settings?.onboardingComplete && !settings?.onboardingSkipped;
-  const showOnboarding = onboardingGated || onboardingExiting;
+  const showOnboarding = onboardingGated || onboardingExiting || welcomePreview;
 
-  // Settings → Animation level, applied as a real DOM class on the root so it
-  // governs every view, pill, toast and popup (it previously sat inside the
-  // style object where React silently dropped it — the setting did nothing).
   const animClass = settings?.animations === "reduced"
     ? "ovio-anim-reduced"
     : settings?.animations === "off"
       ? "ovio-anim-off"
       : "";
+
+  const isCustomize = view === "settings" && settingsSection.startsWith("customize-");
+  const hideSidebar = shellCfg.sidebarMode === "hidden" && !isCustomize;
+  const isCompactRail = sidebarCollapsed || shellCfg.sidebarMode === "compact" || isCustomize;
+  const railWidth = hideSidebar ? 0 : (isCompactRail ? 64 : shellCfg.sidebarWidth);
+  const isMac = window.electronAPI?.platform === "darwin";
+  const isWin = window.electronAPI?.platform === "win32";
+  const fullTab = view === "settings";
+
+  const sttReady = sttStatus?.engine?.state === "ready" && sttStatus?.weights?.downloaded;
+  const sttBusy = sttStatus?.engine?.state === "installing" || sttStatus?.weights?.downloading;
+  const sttPct = Math.round((sttStatus?.weights?.progress || 0) * 100);
+  const sttLabel = STT_LABELS[localSttModel] || "Parakeet TDT";
+  const sttText = !sttStatus
+    ? sttLabel
+    : sttReady
+      ? `${sttLabel} · Ready`
+      : sttStatus?.weights?.downloading
+        ? `Downloading · ${sttPct}%`
+        : sttStatus?.engine?.state === "installing"
+          ? "Installing engine"
+          : "Setup needed";
+
+  const aiLabel = aiProvider === "localOnly"
+    ? (MODEL_LABELS[localLlmModel] || "Local AI")
+    : (openrouterModel && openrouterModel !== "auto" ? openrouterModel.split("/").pop().replace(/:free$/, "") : "Auto Free");
+
+  const viewCrumb = view === "dashboard"
+    ? "Dashboard"
+    : view === "recorder"
+      ? "Recorder"
+      : isCustomize
+        ? "Customize"
+        : settingsSection.startsWith("ai-")
+          ? "AI Configure"
+          : "Settings";
+
+  const commitSidebarProject = () => {
+    const clean = sidebarNewName.trim();
+    setSidebarNewName("");
+    setSidebarNewProject(false);
+    if (!clean) return;
+    const id = genId();
+    setProjects((prev) => [...prev, { id, name: clean, subprojects: [] }]);
+    setNavProjectId(id);
+    setNavSubprojectId(null);
+    setNavRecordingId(null);
+    openRecorder();
+  };
+
+  const sidebarBg = custom.home.colors?.sidebar || COLORS.sidebarBg;
+  const headerBg = custom.home.colors?.header || COLORS.windowBg;
+
   return (
     <div
       onDrop={handleDrop}
@@ -318,30 +466,24 @@ function AppShell() {
       className={animClass}
       style={{
         fontFamily: FONT,
-        background: GRADIENTS.pageGlow,
+        backgroundColor: COLORS.windowBg,
+        color: COLORS.text,
         width: "100vw",
         height: "100vh",
         display: "flex",
-        flexDirection: "column",
         overflow: "hidden",
         position: "relative",
+        "--ovio-icon-stroke": String(iconStroke),
       }}
     >
-      {/* ===== Backdrop — flat, calm, no glow fields. ===== */}
       <style>{`${ANIM_CSS}
 @keyframes ovioSkeleton {
   0% { background-position: -160% 0; }
   100% { background-position: 260% 0; }
 }
 button { -webkit-tap-highlight-color: transparent; font-family: inherit; }
-button:active { transform: scale(0.955); }
-button:focus-visible { outline: 2px solid rgba(198,245,95,0.42); outline-offset: 2px; }
-/* Settings → Animation level. Applied on the app root so EVERY view, pill,
-   toast and popup obeys. Levels are deliberately very different:
-   • reduced — looping pulses/waves stop after one play, transitions snap to
-     100ms, entrance animations are stripped (pages appear, they don't glide)
-   • off — every animation and transition is removed entirely; the UI is
-     instant, like a static document */
+button:active { opacity: 0.9; }
+button:focus-visible { outline: 2px solid ${COLORS.text}; outline-offset: 2px; }
 .ovio-anim-reduced *, .ovio-anim-reduced *::before, .ovio-anim-reduced *::after {
   animation-iteration-count: 1 !important;
   animation-duration: 1ms !important;
@@ -352,206 +494,689 @@ button:focus-visible { outline: 2px solid rgba(198,245,95,0.42); outline-offset:
   transition: none !important;
 }
 .ovio-anim-off button:active, .ovio-anim-off *:active { transform: none !important; }
+.ovio-theme-morph *,
+.ovio-theme-morph *::before,
+.ovio-theme-morph *::after {
+  transition: background-color 240ms ease, color 220ms ease,
+    border-color 240ms ease, fill 220ms ease, stroke 220ms ease,
+    box-shadow 240ms ease, outline-color 220ms ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ovio-theme-morph *, .ovio-theme-morph *::before, .ovio-theme-morph *::after {
+    transition-duration: 120ms !important;
+  }
+}
+.ovio-font-home, .ovio-font-home * { font-family: var(--ovio-font-home) !important; }
+.ovio-font-record, .ovio-font-record * { font-family: var(--ovio-font-record) !important; }
+.ovio-rail-scroll::-webkit-scrollbar { width: 4px; }
+.ovio-rail-scroll::-webkit-scrollbar-thumb { background: var(--ovio-border); border-radius: 2px; }
 `}</style>
-      {/* Window chrome — wordmark left, floating icon pill centered, one
-          appearance toggle right. The window drags by the empty space. */}
-      <div
-        style={{
-          position: "relative",
-          height: 72,
-          minHeight: 72,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingLeft: window.electronAPI?.platform === "darwin" ? 78 : 18,
-          // Windows draws its caption buttons over the top-right of the header.
-          paddingRight: window.electronAPI?.platform === "win32" ? 148 : 18,
-          WebkitAppRegion: "drag",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 9, WebkitAppRegion: "no-drag" }}>
-          <Logomark />
-          <span style={{ fontSize: 16.5, fontWeight: 600, letterSpacing: "-0.025em", color: COLORS.text }}>
-            Ovio
-          </span>
-        </div>
 
-        {/* The nav: icons only, the active one inverts to a solid white tile. */}
-        <div
-          data-tour="nav"
+      {/* ===== Persistent Left Navigation Rail (Monochrome Architectural) ===== */}
+      {!hideSidebar && (
+        <aside
+          aria-label="Workspace navigation"
           style={{
-            position: "absolute",
-            left: "50%",
-            transform: "translateX(-50%)",
+            width: railWidth,
+            minWidth: railWidth,
+            flexShrink: 0,
             display: "flex",
-            alignItems: "center",
-            gap: 3,
-            background: COLORS.surface,
-            border: `1px solid ${COLORS.border}`,
-            borderRadius: 999,
-            padding: 5,
-            WebkitAppRegion: "no-drag",
-            boxShadow: settings?.theme === "light" ? "0 4px 14px rgba(10,10,10,0.06)" : "0 8px 24px rgba(0,0,0,0.35)",
+            flexDirection: "column",
+            backgroundColor: sidebarBg,
+            borderRight: `1px solid var(--ovio-border, ${COLORS.border})`,
+            transition: "width 200ms cubic-bezier(.22,1,.36,1), min-width 200ms cubic-bezier(.22,1,.36,1)",
+            overflow: "hidden",
+            position: "relative",
+            zIndex: 10,
           }}
         >
-          {NAV_ITEMS.map((v) => {
-            const active = view === v.id;
-            return (
-              <button
-                key={v.id}
-                onClick={() => goView(v.id)}
-                title={v.label}
-                aria-label={v.label}
-                style={{
-                  width: 44, height: 38, border: "none", borderRadius: 13,
-                  background: active ? CTA.bg : "transparent",
-                  color: active ? CTA.fg : COLORS.textSecondary,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  cursor: "pointer", fontFamily: FONT,
-                  transition: "background 200ms ease, color 200ms ease, transform 160ms cubic-bezier(.16,1,.3,1)",
-                }}
-                onMouseEnter={(e) => { if (!active) e.currentTarget.style.background = COLORS.surface2; }}
-                onMouseLeave={(e) => { if (!active) e.currentTarget.style.background = "transparent"; }}
-              >
-                {v.icon}
-              </button>
-            );
-          })}
-          <span style={{ width: 1, height: 20, background: COLORS.border, margin: "0 3px" }} />
-          <button
-            data-tour="search"
-            onClick={() => setPaletteOpen(true)}
-            title="Search everything (⌘K)"
-            aria-label="Search"
+          <div
             style={{
-              width: 44, height: 38, border: "none", borderRadius: 13,
-              background: "transparent", color: COLORS.textSecondary,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              cursor: "pointer", fontFamily: FONT,
-              transition: "background 200ms ease, color 200ms ease",
+              height: isMac ? 38 : 12,
+              minHeight: isMac ? 38 : 12,
+              WebkitAppRegion: "drag",
+              flexShrink: 0,
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = COLORS.surface2; e.currentTarget.style.color = COLORS.text; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = COLORS.textSecondary; }}
-          >
-            <Search size={17} strokeWidth={1.9} />
-          </button>
-        </div>
+          />
 
-        {/* The bar is a window drag region; every control inside needs its
-            own no-drag island or Electron swallows the click. */}
-        <div style={{ WebkitAppRegion: "no-drag", display: "flex", flexShrink: 0 }}>
-          <IconButton
-            title={settings?.theme === "light" ? "Switch to dark" : "Switch to light"}
-            ariaLabel={settings?.theme === "light" ? "Switch to dark appearance" : "Switch to light appearance"}
-            size={40}
-            onClick={() => update({ theme: settings?.theme === "light" ? "dark" : "light" })}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: isCompactRail ? "center" : "space-between",
+              padding: isCompactRail ? "2px 8px 12px" : "2px 14px 12px",
+              gap: 8,
+              WebkitAppRegion: "drag",
+              flexShrink: 0,
+            }}
           >
-            {settings?.theme === "light" ? <Sun size={17} strokeWidth={1.9} /> : <Moon size={17} strokeWidth={1.9} />}
-          </IconButton>
-        </div>
-      </div>
+            <div
+              onClick={() => goView("dashboard")}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 9,
+                cursor: "pointer",
+                WebkitAppRegion: "no-drag",
+                minWidth: 0,
+              }}
+            >
+              <div
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: `var(--ovio-radius-chip, 8px)`,
+                  backgroundColor: COLORS.surface,
+                  border: `1px solid var(--ovio-border, ${COLORS.border})`,
+                  color: COLORS.text,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <Logomark size={16} />
+              </div>
+              {!isCompactRail && (
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 15, fontWeight: 680, letterSpacing: "-0.025em", color: COLORS.text, lineHeight: 1.15 }}>
+                    Ovio
+                  </div>
+                  <div style={{ fontSize: 10.5, color: COLORS.textTertiary, letterSpacing: "0.01em", whiteSpace: "nowrap" }}>
+                    Local Voice Studio
+                  </div>
+                </div>
+              )}
+            </div>
+            {!isCustomize && shellCfg.sidebarMode !== "compact" && (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed((c) => !c)}
+                title={isCompactRail ? "Expand sidebar" : "Collapse sidebar"}
+                aria-label={isCompactRail ? "Expand sidebar" : "Collapse sidebar"}
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 6,
+                  border: `1px solid var(--ovio-border, ${COLORS.border})`,
+                  backgroundColor: COLORS.surface,
+                  color: COLORS.textSecondary,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                  WebkitAppRegion: "no-drag",
+                }}
+              >
+                {isCompactRail ? <IconChevronRight size={13} /> : <IconChevronLeft size={13} />}
+              </button>
+            )}
+          </div>
 
-      {/* Settings — now a full tab (no more overlay). It receives its own
-          navigation callback instead of Done/Close buttons. */}
-      {view === "settings" && (
-        <Settings
-          onNavigate={(tab) => setView(tab)}
-          mode={mode}
-          setMode={setMode}
-          localSttModel={localSttModel}
-          setLocalSttModel={setLocalSttModel}
-          aiProvider={aiProvider}
-          setAiProvider={setAiProvider}
-          localLlmModel={localLlmModel}
-          setLocalLlmModel={setLocalLlmModel}
-          setFullyLocal={setFullyLocal}
-          onExport={exportData}
-          onImport={() => { setImportRef((r) => r || document.createElement("input")); if (importRef) { importRef.type = "file"; importRef.accept = ".json"; importRef.onchange = (e) => { const f = e.target.files?.[0]; if (f) importData(f); }; importRef.click(); } }}
-          onClearAll={clearAll}
-          onKeysChanged={refresh}
-          onReplayTour={() => setTourOpen(true)}
-        />
+          {!isCompactRail && (
+            <div style={{ padding: "2px 16px 14px", borderBottom: `1px solid var(--ovio-border, ${COLORS.border})`, flexShrink: 0 }}>
+              <div style={{ fontSize: 15, fontWeight: 620, letterSpacing: "-0.02em", color: COLORS.text, lineHeight: 1.25 }}>
+                {userName ? `${userName}'s Space` : "Your Workspace"}
+              </div>
+              <div style={{ fontSize: 11, color: COLORS.textTertiary, marginTop: 3, fontVariantNumeric: "tabular-nums" }}>
+                {shellStats.latestAt ? `Last session: ${fmtLastDate(shellStats.latestAt)}` : "Ready to record"}
+              </div>
+            </div>
+          )}
+
+          <div className="ovio-rail-scroll" style={{ flex: 1, overflowY: "auto", padding: isCompactRail ? "12px 8px" : "12px 12px" }}>
+            {!isCompactRail && (
+              <div style={{
+                fontSize: 10, fontWeight: 650, letterSpacing: "0.1em", textTransform: "uppercase",
+                color: COLORS.textTertiary, padding: "0 6px 6px",
+              }}>
+                Overview
+              </div>
+            )}
+
+            <div data-tour="nav" role="tablist" aria-label="Views" style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                const recordingLive = item.id === "recorder" && recStatus?.isRecording;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => goView(item.id)}
+                    title={item.label}
+                    style={{
+                      position: "relative",
+                      width: "100%",
+                      height: 36,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: isCompactRail ? "center" : "flex-start",
+                      gap: 10,
+                      padding: isCompactRail ? "0" : "0 11px",
+                      borderRadius: `var(--ovio-radius-chip, ${RADIUS.chip}px)`,
+                      border: "none",
+                      backgroundColor: active ? COLORS.surface : "transparent",
+                      boxShadow: active ? `inset 0 0 0 1px var(--ovio-border, ${COLORS.border})` : "none",
+                      color: active ? COLORS.text : COLORS.textSecondary,
+                      fontSize: 13,
+                      fontWeight: active ? 640 : 500,
+                      cursor: "pointer",
+                      transition: "background-color 140ms ease, color 140ms ease",
+                    }}
+                    onMouseEnter={(e) => { if (!active) { e.currentTarget.style.backgroundColor = COLORS.surface2; e.currentTarget.style.color = COLORS.text; } }}
+                    onMouseLeave={(e) => { if (!active) { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.color = COLORS.textSecondary; } }}
+                  >
+                    {active && !isCompactRail && (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          position: "absolute",
+                          left: 0,
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          width: 2.5,
+                          height: 16,
+                          borderRadius: 1,
+                          backgroundColor: COLORS.text,
+                        }}
+                      />
+                    )}
+                    <Icon size={15} />
+                    {!isCompactRail && <span style={{ flex: 1, textAlign: "left" }}>{item.label}</span>}
+                    {!isCompactRail && recordingLive && (
+                      <span style={{ width: 6, height: 6, borderRadius: 1, backgroundColor: COLORS.red, animation: "ovioPulse 1.4s ease-in-out infinite" }} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {!isCompactRail && shellCfg.railProjects && (
+              <div style={{ marginTop: 18 }}>
+                <div style={{
+                  display: "flex", alignItems: "center", justifyContent: "space-between",
+                  padding: "0 6px 6px",
+                }}>
+                  <span style={{
+                    fontSize: 10, fontWeight: 650, letterSpacing: "0.1em", textTransform: "uppercase",
+                    color: COLORS.textTertiary,
+                  }}>
+                    Projects
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarNewProject(true)}
+                    title="New project"
+                    aria-label="New project"
+                    style={{
+                      width: 22, height: 22, borderRadius: 5, border: "none",
+                      backgroundColor: "transparent", color: COLORS.textTertiary,
+                      display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = COLORS.surface2; e.currentTarget.style.color = COLORS.text; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.color = COLORS.textTertiary; }}
+                  >
+                    <IconPlus size={13} />
+                  </button>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavProjectId(GENERAL_PROJECT_ID);
+                      setNavSubprojectId(GENERAL_SUB_ID);
+                      setNavRecordingId(null);
+                      openRecorder();
+                    }}
+                    style={{
+                      width: "100%",
+                      height: 31,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "0 8px",
+                      border: "none",
+                      borderRadius: 7,
+                      backgroundColor: view === "recorder" && navProjectId === GENERAL_PROJECT_ID ? COLORS.surface2 : "transparent",
+                      color: view === "recorder" && navProjectId === GENERAL_PROJECT_ID ? COLORS.text : COLORS.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: view === "recorder" && navProjectId === GENERAL_PROJECT_ID ? 600 : 500,
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = COLORS.surface2; e.currentTarget.style.color = COLORS.text; }}
+                    onMouseLeave={(e) => {
+                      if (!(view === "recorder" && navProjectId === GENERAL_PROJECT_ID)) e.currentTarget.style.backgroundColor = "transparent";
+                    }}
+                  >
+                    <IconInbox size={14} />
+                    <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      General Folder
+                    </span>
+                    {generalCount > 0 && (
+                      <span style={{ fontSize: 11, color: COLORS.textTertiary, fontVariantNumeric: "tabular-nums" }}>
+                        {generalCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {sidebarProjects.map((p) => {
+                    const look = custom.projects?.[p.id] || {};
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setNavProjectId(p.id);
+                          setNavSubprojectId(null);
+                          setNavRecordingId(null);
+                          openRecorder();
+                        }}
+                        title={p.name}
+                        style={{
+                          width: "100%",
+                          height: 31,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: "0 8px",
+                          border: "none",
+                          borderRadius: 7,
+                          backgroundColor: "transparent",
+                          color: COLORS.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: 500,
+                          cursor: "pointer",
+                          textAlign: "left",
+                        }}
+                        onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = COLORS.surface2; e.currentTarget.style.color = COLORS.text; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = "transparent"; e.currentTarget.style.color = COLORS.textSecondary; }}
+                      >
+                        {look.icon ? (
+                          <span style={{ fontSize: 12, width: 14, textAlign: "center", flexShrink: 0, color: COLORS.textSecondary }}>{look.icon}</span>
+                        ) : (
+                          <IconFolder size={14} />
+                        )}
+                        <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {p.name}
+                        </span>
+                        {p.total > 0 && (
+                          <span style={{ fontSize: 11, color: COLORS.textTertiary, fontVariantNumeric: "tabular-nums" }}>
+                            {p.total}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  {sidebarNewProject && (
+                    <input
+                      autoFocus
+                      value={sidebarNewName}
+                      onChange={(e) => setSidebarNewName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") { e.preventDefault(); commitSidebarProject(); }
+                        if (e.key === "Escape") { setSidebarNewProject(false); setSidebarNewName(""); }
+                      }}
+                      onBlur={commitSidebarProject}
+                      placeholder="Project name…"
+                      maxLength={60}
+                      style={{
+                        width: "100%",
+                        height: 30,
+                        marginTop: 4,
+                        padding: "0 9px",
+                        borderRadius: 7,
+                        border: `1px solid ${COLORS.borderStrong}`,
+                        backgroundColor: COLORS.surface,
+                        color: COLORS.text,
+                        fontSize: 12,
+                        outline: "none",
+                      }}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {shellCfg.railStatus && (
+            <div style={{ padding: isCompactRail ? "10px 8px 12px" : "10px 12px 14px", borderTop: `1px solid var(--ovio-border, ${COLORS.border})`, flexShrink: 0 }}>
+              {isCompactRail ? (
+                <button
+                  type="button"
+                  onClick={() => { setSettingsSection("transcription"); goView("settings"); }}
+                  title={`${sttText} · ${aiLabel}`}
+                  style={{
+                    width: "100%",
+                    height: 34,
+                    borderRadius: `var(--ovio-radius-chip, 8px)`,
+                    border: `1px solid var(--ovio-border, ${COLORS.border})`,
+                    backgroundColor: COLORS.surface,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    color: COLORS.textSecondary,
+                  }}
+                >
+                  <IconCommand size={14} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setSettingsSection("transcription"); goView("settings"); }}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "10px 11px",
+                    borderRadius: `var(--ovio-radius-tile, 10px)`,
+                    border: `1px solid var(--ovio-border, ${COLORS.border})`,
+                    backgroundColor: COLORS.surface,
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 5,
+                    transition: "border-color 140ms ease",
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.border; }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                    <span style={{ fontSize: 10, fontWeight: 650, letterSpacing: "0.08em", textTransform: "uppercase", color: COLORS.textTertiary }}>
+                      Speech & AI
+                    </span>
+                    <span style={{
+                      fontSize: 10, fontWeight: 600,
+                      color: sttReady ? COLORS.textSecondary : sttBusy ? COLORS.orange : COLORS.textTertiary,
+                    }}>
+                      {sttReady ? "Ready" : sttBusy ? "Loading" : "Idle"}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: COLORS.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {sttText}
+                  </div>
+                  <div style={{ fontSize: 11, color: COLORS.textTertiary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    Notes: {aiLabel}
+                  </div>
+                </button>
+              )}
+            </div>
+          )}
+        </aside>
       )}
 
-      {/* Content — the recorder stays mounted (hidden) so a running
-          session keeps transcribing while the Dashboard is open.
-          On the Settings tab the wrapper collapses to zero so Settings
-          owns the full window (it must not share space 50/50). */}
-      <div style={{
-        flex: view === "settings" ? "0 0 0%" : 1,
-        display: view === "settings" ? "none" : "flex",
-        minHeight: 0,
-        overflow: "hidden",
-        position: "relative",
-        zIndex: 1,
-      }}>
-        {view === "dashboard" && (
-          <div style={{ flex: 1, display: "flex", minWidth: 0, animation: "ovioViewIn 480ms cubic-bezier(.22,1,.36,1) both" }}>
-            <Dashboard
-              projects={projects}
-              recordingsBySub={recordingsBySub}
-              vaultBySub={vaultBySub}
-              onClearAll={clearAll}
-              onOpenRecorder={openRecorder}
-              onOpenSearch={openSearch}
-              onRenameProject={(pid, name) => {
-                setProjects((prev) => prev.map((p) => (p.id === pid ? { ...p, name } : p)));
+      {/* ===== Main Column (Header Bar + Screen Content) ===== */}
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
+        <header
+          style={{
+            position: "relative",
+            height: 52,
+            minHeight: 52,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 16,
+            paddingLeft: hideSidebar && isMac ? 82 : 20,
+            paddingRight: isWin ? 148 : 20,
+            borderBottom: `1px solid var(--ovio-border, ${COLORS.border})`,
+            backgroundColor: headerBg,
+            WebkitAppRegion: "drag",
+            flexShrink: 0,
+            zIndex: 20,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, WebkitAppRegion: "no-drag" }}>
+            <button
+              type="button"
+              onClick={() => goView("dashboard")}
+              aria-label="Go to Dashboard"
+              style={{
+                border: "none", backgroundColor: "transparent", padding: 0, display: "inline-flex", alignItems: "center",
+                gap: 6, color: COLORS.textTertiary, fontSize: 12.5, fontWeight: 500, cursor: "pointer",
               }}
-              onCreateProject={(name) => {
-                const clean = String(name || "").trim();
-                if (!clean) return;
-                setProjects((prev) => [...prev, { id: genId(), name: clean, subprojects: [] }]);
+            >
+              <IconHome size={14} />
+              <span>Workspace</span>
+            </button>
+            <span style={{ color: COLORS.textTertiary, fontSize: 12 }}>/</span>
+            <span style={{ fontSize: 12.5, fontWeight: 620, color: COLORS.text, whiteSpace: "nowrap" }}>
+              {viewCrumb}
+            </span>
+          </div>
+
+          {shellCfg.telemetry && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                fontSize: 11.5,
+                color: COLORS.textTertiary,
+                fontVariantNumeric: "tabular-nums",
+                overflow: "hidden",
+                whiteSpace: "nowrap",
               }}
-              onSelectRecording={(pid, sid, rec) => {
-                setNavProjectId(pid);
-                setNavSubprojectId(sid);
-                setNavRecordingId(rec.id);
-                openRecorder();
+            >
+              <span>{shellStats.count} {shellStats.count === 1 ? "session" : "sessions"}</span>
+              <span style={{ width: 1, height: 12, backgroundColor: COLORS.border }} />
+              <span>{fmtCompactDur(shellStats.totalDuration)} recorded</span>
+              {recStatus?.isRecording && (
+                <>
+                  <span style={{ width: 1, height: 12, backgroundColor: COLORS.border }} />
+                  <button
+                    type="button"
+                    onClick={openRecorder}
+                    style={{
+                      WebkitAppRegion: "no-drag",
+                      display: "inline-flex", alignItems: "center", gap: 6,
+                      border: `1px solid var(--ovio-border-strong, ${COLORS.borderStrong})`, borderRadius: 6,
+                      backgroundColor: COLORS.surface, color: COLORS.text,
+                      fontSize: 11.5, fontWeight: 600, padding: "3px 9px", cursor: "pointer",
+                    }}
+                  >
+                    <span style={{ width: 6, height: 6, borderRadius: 1, backgroundColor: COLORS.red }} />
+                    Recording
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          <div style={{ position: "relative", WebkitAppRegion: "no-drag", display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            <button
+              data-tour="search"
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              title="Search everything (⌘K)"
+              aria-label="Search everything"
+              style={{
+                height: 33,
+                padding: "0 9px 0 10px",
+                border: `1px solid var(--ovio-border, ${COLORS.border})`,
+                borderRadius: `var(--ovio-radius-chip, ${RADIUS.chip}px)`,
+                backgroundColor: COLORS.surface,
+                color: COLORS.textSecondary,
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
+                cursor: "pointer",
+                fontFamily: FONT,
+                fontSize: 12.5,
+                fontWeight: 500,
               }}
-              onNavigateToProject={(pid, sid) => {
-                setNavProjectId(pid);
-                setNavSubprojectId(sid);
-                setNavRecordingId(null);
-                openRecorder();
-              }}
-              onNavigate={(target) => {
-                if (target === "recorder") openRecorder();
-                else setView(target);
+              onMouseEnter={(e) => { e.currentTarget.style.color = COLORS.text; e.currentTarget.style.borderColor = COLORS.borderStrong; }}
+              onMouseLeave={(e) => { e.currentTarget.style.color = COLORS.textSecondary; e.currentTarget.style.borderColor = COLORS.border; }}
+            >
+              <IconSearch size={14} />
+              <span>Search</span>
+              <span style={{
+                fontSize: 10, color: COLORS.textTertiary,
+                backgroundColor: COLORS.surfaceWell,
+                border: `1px solid var(--ovio-border, ${COLORS.border})`,
+                borderRadius: 4, padding: "1px 5px",
+                fontVariantNumeric: "tabular-nums",
+              }}>
+                {isMac ? "⌘K" : "Ctrl K"}
+              </span>
+            </button>
+
+            <IconButton
+              title="Choose a theme & font"
+              ariaLabel="Choose a theme & font"
+              size={33}
+              active={themeMenuOpen}
+              onClick={() => setThemeMenuOpen((open) => !open)}
+              style={{ backgroundColor: COLORS.surface, border: `1px solid ${themeMenuOpen ? COLORS.borderStrong : COLORS.border}` }}
+            >
+              {isLight() ? <IconSun size={15} /> : <IconMoon size={15} />}
+            </IconButton>
+
+            <ThemeMenu
+              open={themeMenuOpen}
+              current={settings?.theme || "light"}
+              onClose={() => setThemeMenuOpen(false)}
+              onPick={(id, event) => {
+                themeSwitchFx(id, event);
+                update({ theme: id }).catch(() => {});
+                setThemeMenuOpen(false);
               }}
             />
           </div>
-        )}
-        <div
-          style={{
-            display: view === "recorder" ? "flex" : "none",
-            flex: 1,
-            minWidth: 0,
-            animation: view === "recorder" ? `ovioViewSwap${recN % 2 ? "B" : "A"} 440ms cubic-bezier(.22,1,.36,1) both` : undefined,
-          }}
-        >
-          <Recorder
+        </header>
+
+        {view === "settings" && (
+          <Settings
+            onNavigate={(tab) => setView(tab)}
             projects={projects}
-            setProjects={setProjects}
-            recordingsBySub={recordingsBySub}
-            setRecordingsBySub={setRecordingsBySub}
-            navProjectId={navProjectId}
-            navSubprojectId={navSubprojectId}
-            navRecordingId={navRecordingId}
-            clearNavRecording={() => setNavRecordingId(null)}
-            onNavigateToDashboard={() => setView("dashboard")}
-            onRecordingStatus={setRecStatus}
-            vaultBySub={vaultBySub}
-            setVaultBySub={setVaultBySub}
+            section={settingsSection}
+            onSectionChange={setSettingsSection}
+            mode={mode}
+            setMode={setMode}
+            localSttModel={localSttModel}
+            setLocalSttModel={setLocalSttModel}
+            aiProvider={aiProvider}
+            setAiProvider={setAiProvider}
+            openrouterModel={openrouterModel}
+            setOpenrouterModel={setOpenrouterModel}
+            localLlmModel={localLlmModel}
+            setLocalLlmModel={setLocalLlmModel}
+            setFullyLocal={setFullyLocal}
+            onExport={exportData}
+            onImport={() => {
+              const input = importRef || document.createElement("input");
+              if (!importRef) setImportRef(input);
+              input.type = "file";
+              input.accept = ".json";
+              input.onchange = (e) => { const f = e.target.files?.[0]; if (f) importData(f); };
+              input.click();
+            }}
+            onClearAll={clearAll}
+            onKeysChanged={refresh}
+            onReplayTour={() => setTourOpen(true)}
           />
+        )}
+
+        <div style={{
+          flex: fullTab ? "0 0 0%" : 1,
+          display: fullTab ? "none" : "flex",
+          minHeight: 0,
+          overflow: "hidden",
+          position: "relative",
+          zIndex: 1,
+        }}>
+          {view === "dashboard" && (
+            <div style={{ flex: 1, display: "flex", minWidth: 0, animation: "ovioViewIn 320ms cubic-bezier(.22,1,.36,1) both" }}>
+              <Dashboard
+                projects={projects}
+                recordingsBySub={recordingsBySub}
+                vaultBySub={vaultBySub}
+                onClearAll={clearAll}
+                onOpenRecorder={openRecorder}
+                onOpenSearch={openSearch}
+                onRenameProject={(pid, name) => {
+                  setProjects((prev) => prev.map((p) => (p.id === pid ? { ...p, name } : p)));
+                }}
+                onCreateProject={(name) => {
+                  const clean = String(name || "").trim();
+                  if (!clean) return;
+                  setProjects((prev) => [...prev, { id: genId(), name: clean, subprojects: [] }]);
+                }}
+                onStyleProject={(pid, patch) => {
+                  const current = settings?.customization || {};
+                  const projectsLook = current.projects || {};
+                  update({
+                    customization: {
+                      ...current,
+                      projects: {
+                        ...projectsLook,
+                        [pid]: { color: "", icon: "", ...(projectsLook[pid] || {}), ...patch },
+                      },
+                    },
+                  }).catch(() => {});
+                }}
+                onReorderProjects={(order) => {
+                  update({
+                    customization: {
+                      ...(settings?.customization || {}),
+                      home: { ...((settings?.customization || {}).home || {}), order },
+                    },
+                  }).catch(() => {});
+                }}
+                onSelectRecording={(pid, sid, rec) => {
+                  setNavProjectId(pid);
+                  setNavSubprojectId(sid);
+                  setNavRecordingId(rec.id);
+                  openRecorder();
+                }}
+                onNavigateToProject={(pid, sid) => {
+                  setNavProjectId(pid);
+                  setNavSubprojectId(sid);
+                  setNavRecordingId(null);
+                  openRecorder();
+                }}
+                onNavigate={(target) => {
+                  if (target === "recorder") openRecorder();
+                  else setView(target);
+                }}
+              />
+            </div>
+          )}
+          <div
+            style={{
+              display: view === "recorder" ? "flex" : "none",
+              flex: 1,
+              minWidth: 0,
+              animation: view === "recorder" ? `ovioViewSwap${recN % 2 ? "B" : "A"} 320ms cubic-bezier(.22,1,.36,1) both` : undefined,
+            }}
+          >
+            <Recorder
+              projects={projects}
+              setProjects={setProjects}
+              recordingsBySub={recordingsBySub}
+              setRecordingsBySub={setRecordingsBySub}
+              navProjectId={navProjectId}
+              navSubprojectId={navSubprojectId}
+              navRecordingId={navRecordingId}
+              clearNavRecording={() => setNavRecordingId(null)}
+              onNavigateToDashboard={() => setView("dashboard")}
+              onRecordingStatus={setRecStatus}
+              vaultBySub={vaultBySub}
+              setVaultBySub={setVaultBySub}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Background recording pill */}
       {view === "dashboard" && recStatus?.isRecording && (
-        <FloatingRecPill status={recStatus} onBack={openRecorder} />
+        <FloatingRecBar status={recStatus} onBack={openRecorder} />
       )}
 
-      {/* Universal search palette (⌘K) */}
       <UpdatePrompt />
       <CommandPalette
         open={paletteOpen}
@@ -577,7 +1202,6 @@ button:focus-visible { outline: 2px solid rgba(198,245,95,0.42); outline-offset:
         }}
       />
 
-      {/* Model download progress / completion popup */}
       <ModelDownloadToast />
       {localAiSetupId && (
         <LocalAiSetupModal
@@ -586,7 +1210,6 @@ button:focus-visible { outline: 2px solid rgba(198,245,95,0.42); outline-offset:
         />
       )}
 
-      {/* First-run walkthrough — also replayed from Settings → Appearance */}
       <GuidedTour
         open={tourOpen}
         steps={TOUR_STEPS}
@@ -595,9 +1218,6 @@ button:focus-visible { outline: 2px solid rgba(198,245,95,0.42); outline-offset:
         onFinish={() => finishTour(true)}
       />
 
-      {/* Setup lives above the live app so finishing it is a dissolve, not a
-          page swap: opacity falls slowly, the Dashboard rises underneath, and
-          only then does the gate drop and the tour open. */}
       {showOnboarding && (
         <div
           style={{
@@ -605,7 +1225,7 @@ button:focus-visible { outline: 2px solid rgba(198,245,95,0.42); outline-offset:
             inset: 0,
             zIndex: 1000,
             display: "flex",
-            background: COLORS.windowBg,
+            backgroundColor: COLORS.windowBg,
             opacity: onboardingExiting ? 0 : 1,
             transform: onboardingExiting ? "scale(1.012)" : "scale(1)",
             transition: `opacity ${ONBOARDING_FADE_MS}ms cubic-bezier(.4,0,.2,1), transform ${ONBOARDING_FADE_MS + 160}ms cubic-bezier(.4,0,.2,1)`,
@@ -622,19 +1242,15 @@ button:focus-visible { outline: 2px solid rgba(198,245,95,0.42); outline-offset:
       )}
 
       <EntranceVeil reduced={settings?.animations !== "full"} />
-
     </div>
   );
 }
 
-// ===== In-app splash =====
-// A compact waveform builds into the Ovio wordmark, then yields to the app.
-// This runs above both the welcome flow and a returning user's workspace.
 function EntranceVeil({ reduced = false }) {
   const [phase, setPhase] = useState("intro");
   useEffect(() => {
-    const a = setTimeout(() => setPhase("out"), reduced ? 280 : 1640);
-    const b = setTimeout(() => setPhase("gone"), reduced ? 520 : 2040);
+    const a = setTimeout(() => setPhase("out"), reduced ? 260 : 1380);
+    const b = setTimeout(() => setPhase("gone"), reduced ? 480 : 1780);
     return () => { clearTimeout(a); clearTimeout(b); };
   }, [reduced]);
   if (phase === "gone") return null;
@@ -647,10 +1263,10 @@ function EntranceVeil({ reduced = false }) {
       style={{
         position: "fixed", inset: 0, zIndex: 1400, pointerEvents: "none",
         display: "flex", alignItems: "center", justifyContent: "center",
-        background: light ? "#FAFAF8" : "#080809",
+        backgroundColor: light ? "#F4F5F2" : "#0B0D10",
         color: COLORS.text,
         opacity: phase === "out" ? 0 : 1,
-        transition: "opacity 400ms cubic-bezier(.4,0,.2,1)",
+        transition: "opacity 380ms cubic-bezier(.4,0,.2,1)",
       }}
     >
       <style>{`
@@ -671,10 +1287,9 @@ function EntranceVeil({ reduced = false }) {
         }
         .ovio-splash-lockup { display: flex; align-items: center; font-family: ${FONT}; font-size: clamp(44px, 7vw, 68px); line-height: 1; }
         .ovio-splash-mark { display: flex; align-items: center; gap: .1em; height: .72em; }
-        .ovio-splash-bar { width: .125em; height: 100%; border-radius: 999px; background: ${COLORS.text}; opacity: 0; transform: scaleY(0); transform-origin: center; animation: ovioSplashBarIn 480ms cubic-bezier(.16,1,.3,1) calc(110ms + var(--ovio-splash-index) * 52ms) both, ovioSplashWave 560ms ease-in-out calc(700ms + var(--ovio-splash-index) * 42ms) both; }
-        .ovio-splash-bar.is-accent { background: ${COLORS.accent}; }
-        .ovio-splash-word { display: flex; overflow: hidden; max-width: 0; margin-left: 0; padding: .08em 0; animation: ovioSplashWordOpen 560ms cubic-bezier(.16,1,.3,1) 800ms forwards; }
-        .ovio-splash-letter { display: inline-block; color: ${COLORS.text}; font-size: 1em; font-weight: 720; letter-spacing: -.055em; opacity: 0; transform: translateY(58%); animation: ovioSplashLetterIn 500ms cubic-bezier(.16,1,.3,1) calc(820ms + var(--ovio-splash-index) * 54ms) forwards; }
+        .ovio-splash-bar { width: .125em; height: 100%; border-radius: 2px; background: ${COLORS.text}; opacity: 0; transform: scaleY(0); transform-origin: center; animation: ovioSplashBarIn 420ms cubic-bezier(.16,1,.3,1) calc(90ms + var(--ovio-splash-index) * 48ms) both, ovioSplashWave 500ms ease-in-out calc(620ms + var(--ovio-splash-index) * 40ms) both; }
+        .ovio-splash-word { display: flex; overflow: hidden; max-width: 0; margin-left: 0; padding: .08em 0; animation: ovioSplashWordOpen 500ms cubic-bezier(.16,1,.3,1) 700ms forwards; }
+        .ovio-splash-letter { display: inline-block; color: ${COLORS.text}; font-size: 1em; font-weight: 720; letter-spacing: -.055em; opacity: 0; transform: translateY(58%); animation: ovioSplashLetterIn 440ms cubic-bezier(.16,1,.3,1) calc(720ms + var(--ovio-splash-index) * 48ms) forwards; }
         @media (prefers-reduced-motion: reduce) {
           .ovio-splash-bar { animation: none; opacity: 1; transform: scaleY(var(--ovio-splash-height)); }
           .ovio-splash-word { animation: none; max-width: 2.42em; margin-left: .32em; }
@@ -686,7 +1301,7 @@ function EntranceVeil({ reduced = false }) {
           {bars.map((height, index) => (
             <span
               key={height}
-              className={`ovio-splash-bar${index === 2 ? " is-accent" : ""}`}
+              className="ovio-splash-bar"
               style={{ "--ovio-splash-height": height, "--ovio-splash-index": index }}
             />
           ))}
@@ -701,9 +1316,7 @@ function EntranceVeil({ reduced = false }) {
   );
 }
 
-// Small floating pill shown on the Dashboard while a recording runs in
-// the background. Clicking it returns to the live recording view.
-function FloatingRecPill({ status, onBack }) {
+function FloatingRecBar({ status, onBack }) {
   const [, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 1000);
@@ -720,52 +1333,42 @@ function FloatingRecPill({ status, onBack }) {
 
   return (
     <div
-      onClick={onBack}
-      title="Recording continues in the background — click to go back"
       style={{
-        position: "fixed", top: 60, left: "50%", transform: "translateX(-50%)", zIndex: 200,
+        position: "fixed", right: 20, bottom: 20, zIndex: 200,
         display: "flex", alignItems: "center", gap: 10,
-        background: COLORS.glass, color: COLORS.text,
-        backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)",
-        border: `1px solid ${COLORS.glassBorder}`,
-        borderRadius: 999, padding: "8px 8px 8px 16px",
-        boxShadow: "0 12px 40px rgba(0,0,0,0.55)", cursor: "pointer",
+        backgroundColor: COLORS.surface, color: COLORS.text,
+        border: `1px solid ${COLORS.borderStrong}`,
+        borderRadius: 11, padding: "9px 10px 9px 12px",
+        boxShadow: COLORS.popoverShadow,
         fontFamily: FONT, maxWidth: "calc(100% - 40px)",
-        animation: "ovioToastIn 420ms cubic-bezier(.16,1,.3,1) both",
+        animation: "ovioToastIn 220ms ease-out both",
       }}
     >
-      <style>{`@keyframes ovioPulse { 0% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.75); } 100% { opacity: 1; transform: scale(1); } }`}</style>
-      <span style={{ position: "relative", display: "inline-flex", flexShrink: 0 }}>
-        <span style={{
-          position: "absolute", inset: -3, borderRadius: 999, background: COLORS.red,
-          animation: "ovioHalo 1.6s ease-out infinite",
-        }} />
-        <span style={{
-          width: 8, height: 8, borderRadius: 999, background: COLORS.red,
-          position: "relative", flexShrink: 0,
-        }} />
-      </span>
+      <span style={{ width: 7, height: 7, borderRadius: 1, backgroundColor: COLORS.red, flexShrink: 0 }} />
       <span style={{ fontSize: 12, fontWeight: 600, color: COLORS.text, maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {status.label}
       </span>
       <span style={{ fontSize: 12, color: COLORS.textSecondary, fontVariantNumeric: "tabular-nums" }}>
         {time}
       </span>
-      <span style={{
-        fontSize: 11, fontWeight: 600, color: COLORS.blueBright,
-        background: COLORS.accentSoft, borderRadius: 999, padding: "4px 12px",
-        flexShrink: 0,
-      }}>
-        Back to recording →
-      </span>
+      <button
+        type="button"
+        onClick={onBack}
+        style={{
+          border: "none", borderRadius: 7, padding: "6px 10px", cursor: "pointer",
+          backgroundColor: CTA.bg, color: CTA.fg, fontFamily: FONT, fontSize: 12, fontWeight: 600,
+          flexShrink: 0,
+        }}
+      >
+        Open recorder
+      </button>
     </div>
   );
 }
 
-// Global local-AI model download popup.
 function ModelDownloadToast() {
-  const [dl, setDl] = useState(null);   // { id, progress }
-  const [done, setDone] = useState(null); // { id }
+  const [dl, setDl] = useState(null);
+  const [done, setDone] = useState(null);
 
   useEffect(() => {
     if (!window.electronAPI?.localLlm?.onDownloadProgress) return;
@@ -788,20 +1391,19 @@ function ModelDownloadToast() {
   return (
     <div style={{
       position: "fixed", right: 20, bottom: 20, zIndex: 300,
-      background: COLORS.glass, color: COLORS.text, borderRadius: 16,
-      backdropFilter: "blur(18px)", WebkitBackdropFilter: "blur(18px)",
-      border: `1px solid ${COLORS.glassBorder}`,
-      padding: "12px 16px", minWidth: 260, maxWidth: 320,
-      boxShadow: isLight() ? "0 16px 50px rgba(10,10,10,0.14)" : "0 16px 50px rgba(0,0,0,0.6)", fontFamily: FONT,
+      backgroundColor: COLORS.surface, color: COLORS.text, borderRadius: 11,
+      border: `1px solid ${COLORS.borderStrong}`,
+      padding: "12px 14px", minWidth: 260, maxWidth: 320,
+      boxShadow: COLORS.popoverShadow, fontFamily: FONT,
       display: "flex", alignItems: "center", gap: 12,
-      animation: "ovioToastIn 420ms cubic-bezier(.16,1,.3,1) both",
+      animation: "ovioToastIn 220ms ease-out both",
     }}>
       <div style={{
-        width: 32, height: 32, borderRadius: 10, flexShrink: 0,
-        background: COLORS.surface2, border: `1px solid ${COLORS.border}`,
-        display: "flex", alignItems: "center", justifyContent: "center",
+        width: 32, height: 32, borderRadius: 7, flexShrink: 0,
+        backgroundColor: COLORS.surface2, border: `1px solid ${COLORS.border}`,
+        color: COLORS.text, display: "flex", alignItems: "center", justifyContent: "center",
       }}>
-        {done ? <Check size={16} color={COLORS.textSecondary} /> : <Download size={15} color={COLORS.textSecondary} />}
+        {done ? <IconCheck size={15} /> : <IconDownload size={15} />}
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 12.5, fontWeight: 600 }}>
@@ -809,10 +1411,10 @@ function ModelDownloadToast() {
         </div>
         {dl ? (
           <>
-            <div style={{ height: 4, borderRadius: 2, background: COLORS.border, marginTop: 6, overflow: "hidden" }}>
+            <div style={{ height: 3, borderRadius: 1, backgroundColor: COLORS.border, marginTop: 6, overflow: "hidden" }}>
               <div style={{
                 height: "100%", width: `${Math.round(dl.progress * 100)}%`,
-                background: COLORS.blueBright, borderRadius: 2,
+                backgroundColor: COLORS.text, borderRadius: 1,
               }} />
             </div>
             <div style={{ fontSize: 10.5, color: COLORS.textTertiary, marginTop: 4 }}>
@@ -821,7 +1423,7 @@ function ModelDownloadToast() {
           </>
         ) : (
           <div style={{ fontSize: 10.5, color: COLORS.textTertiary, marginTop: 3 }}>
-            Local transcription is ready to use.
+            Local AI notes ready to use.
           </div>
         )}
       </div>

@@ -1,6 +1,13 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { Search, FileText, Folder, Paperclip, X, ArrowRight } from "lucide-react";
+import {
+  IconSearch as Search,
+  IconDoc as FileText,
+  IconFolder as Folder,
+  IconClip as Paperclip,
+  IconClose as X,
+  IconArrowRight as ArrowRight,
+} from "../ui/icons";
 import { FONT, COLORS } from "../ui/theme";
 
 // Universal search (⌘K): one palette over EVERYTHING in the app —
@@ -201,9 +208,9 @@ export default function CommandPalette({ open, onClose, projects, recordingsBySu
         style={{
           width: 560, maxWidth: "100%",
           background: COLORS.surface, border: `1px solid ${COLORS.borderStrong}`,
-          borderRadius: 14, boxShadow: "0 30px 90px rgba(0,0,0,0.6)",
+          borderRadius: 14, boxShadow: COLORS.popoverShadow,
           overflow: "hidden", fontFamily: FONT,
-          animation: "ovioFadeUp 180ms cubic-bezier(.16,1,.3,1) both",
+          animation: "ovioFadeUp 140ms ease-out both",
         }}
       >
         {/* Query field */}

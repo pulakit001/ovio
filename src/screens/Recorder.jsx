@@ -1,52 +1,56 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
-  Mic,
-  Download,
-  Sparkles,
-  Send,
-  X,
-  PenLine,
-  FileText,
-  MessageSquareText,
-  Folder,
-  FolderPlus,
-  Inbox,
-  ChevronRight,
-  Plus,
-  ArrowLeft,
-  Disc,
-  Square,
-  Brain,
-  RotateCw,
-  Copy,
-  Check,
-  Pencil,
-  Trash2,
-  Layers,
-  FolderInput,
-  MoveRight,
-  Paperclip,
-  File as FileIco,
-  ZoomIn,
-  ZoomOut,
-  Maximize2,
-} from "lucide-react";
+  IconMic as Mic,
+  IconDownload as Download,
+  IconCommand as Sparkles,
+  IconSend as Send,
+  IconClose as X,
+  IconNote as PenLine,
+  IconDoc as FileText,
+  IconTranscript as MessageSquareText,
+  IconFolder as Folder,
+  IconFolderAdd as FolderPlus,
+  IconInbox as Inbox,
+  IconChevronRight as ChevronRight,
+  IconPlus as Plus,
+  IconArrowLeft as ArrowLeft,
+  IconSession as Disc,
+  IconStop as Square,
+  IconNode as Brain,
+  IconRefresh as RotateCw,
+  IconCopy as Copy,
+  IconCheck as Check,
+  IconEdit as Pencil,
+  IconTrash as Trash2,
+  IconStack as Layers,
+  IconFolderMove as FolderInput,
+  IconClip as Paperclip,
+  IconZoomIn as ZoomIn,
+  IconZoomOut as ZoomOut,
+  IconExpand as Maximize2,
+} from "../ui/icons";
 import useTranscription from "../hooks/useTranscription";
 import useAutoNotes from "../hooks/useAutoNotes";
 import { askLibrary, askQuestion } from "../services/ai";
 import { useSettings } from "../context/SettingsContext";
 import { ANIM_CSS, rowIn, stepIn } from "../ui/anim";
 import { COLORS, CTA } from "../ui/theme"; // live theme object — follows dark/light swaps
+import {
+  fontStack,
+  normalizeCustomization,
+  recorderLayout,
+  timerSizeValue,
+  timerWeightValue,
+} from "../ui/customization";
 import { ModelSetupModal, useLocalModelSetup } from "../ui/ModelSetupModal";
 import TransferModal from "../components/TransferModal";
+import { ConfirmModal } from "../ui/kit";
 
 const FONT =
   '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "InterVar", "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif';
 
 const PLATFORM = window.electronAPI?.platform ?? "web";
-const IS_MAC = PLATFORM === "darwin";
-const IS_WIN = PLATFORM === "win32";
 
 // Example questions shown when the chat is empty. The recording scope stays
 // close to the open transcript; the library scope mirrors the Dashboard's
@@ -182,6 +186,71 @@ function InlineCreateRow({ placeholder, indent, onConfirm, onCancel }) {
   );
 }
 
+// The docked writing surface. Notion's language: no chrome around the text,
+// one quiet title line, a full-width page that scrolls, nothing that
+// interrupts. It belongs to the open recording and saves as you type.
+function NotesSheet({ open, value, onChange, onClose, onInsertTimestamp, elapsed, isRecording, label, textareaRef, bgOverride }) {
+  if (!open) return null;
+  const trimmed = value.trim();
+  const words = trimmed ? trimmed.split(/\s+/).length : 0;
+  return (
+    <div style={{
+      flexShrink: 0, height: "46%", minHeight: 220, display: "flex", flexDirection: "column",
+      background: bgOverride || COLORS.surface, borderTop: `1px solid ${COLORS.border}`,
+      animation: "ovioSheetIn 260ms cubic-bezier(.22,1,.36,1) both", overflow: "hidden",
+    }}>
+      <style>{`@keyframes ovioSheetIn { from { transform: translateY(18px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }`}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 9, rowGap: 6, flexWrap: "wrap", padding: "9px 16px", borderBottom: `1px solid ${COLORS.border}` }}>
+        <PenLine size={13} color={COLORS.textSecondary} style={{ flexShrink: 0 }} />
+        <span style={{ fontSize: 12, fontWeight: 600, color: COLORS.text, whiteSpace: "nowrap" }}>Notes</span>
+        <span style={{ fontSize: 10.5, color: COLORS.textTertiary, whiteSpace: "nowrap", maxWidth: 240, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+        {isRecording && (
+          <span style={{
+            display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0,
+            fontSize: 10.5, fontWeight: 600, color: COLORS.text, background: COLORS.surfaceWell,
+            border: `1px solid ${COLORS.borderStrong}`,
+            borderRadius: "var(--ovio-radius-chip, 6px)", padding: "2px 7px", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums",
+          }}>
+            <span style={{ width: 5, height: 5, borderRadius: 1, background: COLORS.red }} /> {formatTime(elapsed)}
+          </span>
+        )}
+        <div style={{ flex: 1, minWidth: 8 }} />
+        <span style={{ fontSize: 10.5, color: COLORS.textTertiary, whiteSpace: "nowrap", flexShrink: 0 }}>
+          {words} {words === 1 ? "word" : "words"} · saved
+        </span>
+        <button
+          onClick={onInsertTimestamp}
+          title="Insert the current timestamp at the cursor"
+          style={{
+            flexShrink: 0, border: `1px solid ${COLORS.border}`, background: COLORS.surface2, color: COLORS.textSecondary,
+            fontFamily: FONT, fontSize: 10.5, fontWeight: 600, borderRadius: "var(--ovio-radius-chip, 6px)", padding: "3px 8px", cursor: "pointer",
+          }}
+        >
+          Timestamp
+        </button>
+        <IconButton onClick={onClose} title="Close notes" small><X size={13} /></IconButton>
+      </div>
+      <div style={{ flex: 1, overflowY: "auto", padding: "16px 24px 22px" }}>
+        <div style={{ maxWidth: 680, margin: "0 auto", minHeight: "100%", display: "flex" }}>
+          <textarea
+            ref={textareaRef}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") { e.currentTarget.blur(); onClose(); } }}
+            placeholder="Write anything. This page stays with this recording, and the AI notes read it too."
+            spellCheck
+            style={{
+              flex: 1, width: "100%", minHeight: 150, resize: "none", border: "none", outline: "none",
+              background: "transparent", color: COLORS.text, fontFamily: FONT, fontSize: 14,
+              lineHeight: 1.7, caretColor: COLORS.text, padding: 0,
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Stage metadata for the generation panel: label + which lucide icon pulses.
 const GENERATION_STAGES = {
   reading: { label: "Reading transcript", icon: FileText },
@@ -246,14 +315,14 @@ function GeneratingPanel({ progress }) {
 
       {/* Thin top progress rail — real percent with smooth transition, or
           an indeterminate slide while percent is unknown. */}
-      <div style={{ position: "relative", height: 3, background: COLORS.border, borderRadius: 2, overflow: "hidden" }}>
+      <div style={{ position: "relative", height: 2, background: COLORS.border, borderRadius: 1, overflow: "hidden" }}>
         {percent != null ? (
           <div
             style={{
               height: "100%",
               width: `${percent}%`,
-              background: `linear-gradient(90deg, ${COLORS.accent}, #C6F55F)`,
-              borderRadius: 2,
+              background: COLORS.text,
+              borderRadius: 1,
               transition: "width 700ms cubic-bezier(0.22, 1, 0.36, 1)",
             }}
           />
@@ -261,7 +330,7 @@ function GeneratingPanel({ progress }) {
           <div
             style={{
               position: "absolute", top: 0, left: 0, height: "100%", width: "30%",
-              background: COLORS.accent, borderRadius: 2,
+              background: COLORS.text, borderRadius: 1,
               animation: "genBarSlide 1.4s ease-in-out infinite",
             }}
           />
@@ -273,14 +342,14 @@ function GeneratingPanel({ progress }) {
         style={{
           marginTop: 10, padding: "12px 14px",
           background: COLORS.surface, border: `1px solid ${COLORS.border}`,
-          borderRadius: 10, textAlign: "left",
+          borderRadius: "var(--ovio-radius-panel, 10px)", textAlign: "left",
         }}
       >
         <div className="gen-stage-label" style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span
             style={{
-              width: 28, height: 28, borderRadius: 8, flexShrink: 0,
-              background: COLORS.accentSoft, color: COLORS.accent,
+              width: 28, height: 28, borderRadius: "var(--ovio-radius-tile, 8px)", flexShrink: 0,
+              background: COLORS.surfaceWell, border: `1px solid ${COLORS.border}`, color: COLORS.text,
               display: "flex", alignItems: "center", justifyContent: "center",
               animation: "genPulse 1.8s ease-in-out infinite",
             }}
@@ -290,11 +359,6 @@ function GeneratingPanel({ progress }) {
           <span style={{ minWidth: 0 }}>
             <span style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
               <span style={{ fontSize: 13, fontWeight: 600, color: COLORS.text }}>{meta.label}</span>
-              <span style={{ fontSize: 12, color: COLORS.textTertiary, letterSpacing: 1 }}>
-                <span style={{ animation: "genDots 1.4s infinite", animationDelay: "0s" }}>.</span>
-                <span style={{ animation: "genDots 1.4s infinite", animationDelay: "0.2s" }}>.</span>
-                <span style={{ animation: "genDots 1.4s infinite", animationDelay: "0.4s" }}>.</span>
-              </span>
             </span>
             <span style={{ display: "block", fontSize: 11.5, color: COLORS.textTertiary, marginTop: 2 }}>
               {detail}
@@ -303,7 +367,7 @@ function GeneratingPanel({ progress }) {
           </span>
         </div>
 
-        {/* Shimmering skeleton preview of the notes being written. */}
+        {/* Content-shaped skeleton preview */}
         <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 7 }}>
           {[72, 88, 60].map((w, i) => (
             <div
@@ -350,28 +414,31 @@ function AiNotesToolbar({ aiNotes, onRegenerate, isGenerating, providerLabel, re
     const w = window.open("", "_blank", "width=800,height=600");
     if (!w) return;
     const html = aiNotes
-      .replace(/^## (.+)$/gm, '<h2 style="font-size:18px;font-weight:700;margin:20px 0 8px;color:COLORS.sidebarBg;border-bottom:1px solid COLORS.surface2;padding-bottom:4px;">$1</h2>')
-      .replace(/^### (.+)$/gm, '<h3 style="font-size:15px;font-weight:600;margin:16px 0 6px;color:COLORS.sidebarBg;">$1</h3>')
+      .replace(/^## (.+)$/gm, '<h2 style="font-size:18px;font-weight:700;margin:20px 0 8px;color:#182119;border-bottom:1px solid #e4e7e4;padding-bottom:4px;">$1</h2>')
+      .replace(/^### (.+)$/gm, '<h3 style="font-size:15px;font-weight:600;margin:16px 0 6px;color:#182119;">$1</h3>')
       .replace(/^- \[ \] (.+)$/gm, '<div style="padding:3px 0;font-size:13px;line-height:1.6;">&#9744; $1</div>')
       .replace(/^- \[x\] (.+)$/gm, '<div style="padding:3px 0;font-size:13px;line-height:1.6;">&#9745; $1</div>')
       .replace(/^- (.+)$/gm, '<div style="padding:2px 0 2px 16px;font-size:13px;line-height:1.6;">&bull; $1</div>')
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/\*(.+?)\*/g, '<em>$1</em>')
-      .replace(/`(.+?)`/g, '<code style="background:COLORS.surface2;padding:1px 4px;border-radius:3px;font-size:12px;">$1</code>')
+      .replace(/`(.+?)`/g, '<code style="background:#f1f3f1;padding:1px 4px;border-radius:3px;font-size:12px;">$1</code>')
       .replace(/\n\n/g, '<br/><br/>')
       .replace(/\n/g, '<br/>');
-    w.document.write(`<!DOCTYPE html><html><head><title>AI Notes</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif;max-width:700px;margin:40px auto;padding:20px;color:COLORS.sidebarBg;line-height:1.6;}</style></head><body>${html}</body></html>`);
+    w.document.write(`<!DOCTYPE html><html><head><title>AI Notes</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Helvetica,Arial,sans-serif;max-width:700px;margin:40px auto;padding:20px;color:#182119;line-height:1.6;}</style></head><body>${html}</body></html>`);
     w.document.close();
     setTimeout(() => { w.print(); }, 300);
   };
 
   return (
-    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+    <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
       {providerLabel && (
         <span title="AI provider that generated these notes" style={{
           fontSize: 10, fontWeight: 600, color: COLORS.textTertiary,
           border: `1px solid ${COLORS.border}`, borderRadius: 6,
           padding: "2px 7px", background: COLORS.surface,
+          // Never let the row squeeze the label into a 3-line sliver that
+          // floats over the notes header.
+          flexShrink: 0, whiteSpace: "nowrap", lineHeight: 1.5,
         }}>
           {providerLabel}
         </span>
@@ -385,11 +452,12 @@ function AiNotesToolbar({ aiNotes, onRegenerate, isGenerating, providerLabel, re
           fontSize: 11, fontWeight: 500, borderRadius: 6,
           padding: "5px 10px", cursor: "pointer", fontFamily: FONT,
           transition: "background 120ms ease",
+          flexShrink: 0, whiteSpace: "nowrap",
         }}
         onMouseEnter={(e) => (e.currentTarget.style.background = COLORS.surface3)}
         onMouseLeave={(e) => (e.currentTarget.style.background = COLORS.surface2)}
       >
-        {copied ? <Check size={11} color={COLORS.green} /> : <Copy size={11} />}
+        {copied ? <Check size={11} color={COLORS.text} /> : <Copy size={11} />}
         {copied ? "Copied" : "Copy"}
       </button>
       <button
@@ -401,6 +469,7 @@ function AiNotesToolbar({ aiNotes, onRegenerate, isGenerating, providerLabel, re
           fontSize: 11, fontWeight: 500, borderRadius: 6,
           padding: "5px 10px", cursor: "pointer", fontFamily: FONT,
           transition: "background 120ms ease",
+          flexShrink: 0, whiteSpace: "nowrap",
         }}
         onMouseEnter={(e) => (e.currentTarget.style.background = COLORS.surface3)}
         onMouseLeave={(e) => (e.currentTarget.style.background = COLORS.surface2)}
@@ -418,6 +487,7 @@ function AiNotesToolbar({ aiNotes, onRegenerate, isGenerating, providerLabel, re
           color: COLORS.textSecondary, fontSize: 11, fontWeight: 500,
           borderRadius: 6, padding: "5px 10px", cursor: isGenerating ? "default" : "pointer",
           fontFamily: FONT, transition: "background 120ms ease",
+          flexShrink: 0, whiteSpace: "nowrap",
         }}
       >
         <RotateCw size={11} style={{ animation: isGenerating ? "spin 1s linear infinite" : "none" }} />
@@ -489,11 +559,11 @@ function ListMarker({ item }) {
       <span style={{ ...box, width: 16 }}>
         <span style={{
           width: 15, height: 15, borderRadius: 4,
-          border: `1.5px solid ${item.checked ? COLORS.accent : COLORS.borderStrong}`,
-          background: item.checked ? COLORS.accent : "transparent",
+          border: `1.5px solid ${item.checked ? COLORS.text : COLORS.borderStrong}`,
+          background: item.checked ? COLORS.text : "transparent",
           display: "flex", alignItems: "center", justifyContent: "center",
         }}>
-          {item.checked && <Check size={10} color="#0A0F02" strokeWidth={3} />}
+          {item.checked && <Check size={10} color={COLORS.windowBg} strokeWidth={2.6} />}
         </span>
       </span>
     );
@@ -552,7 +622,8 @@ function renderAiNotesFormatted(aiNotes) {
       isTldr ? (
         <div key={`q-${elements.length}`} style={{
           ...NOTE_TEXT, color: COLORS.text, margin: "4px 0 20px", padding: "13px 16px",
-          background: COLORS.accentSoft, border: `1px solid ${COLORS.noteBorder}`, borderRadius: 12,
+          background: COLORS.surfaceWell, border: `1px solid ${COLORS.borderStrong}`,
+          borderLeft: `3px solid ${COLORS.text}`, borderRadius: "var(--ovio-radius-panel, 10px)",
         }}>
           {renderInlineMd(text)}
         </div>
@@ -1087,7 +1158,7 @@ function FolderNotesView({
         padding: "0 20px", borderBottom: `1px solid ${COLORS.border}`, background: COLORS.surface, flexShrink: 0,
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-          <Layers size={16} color={COLORS.accent} style={{ flexShrink: 0 }} />
+          <Layers size={16} color={COLORS.textSecondary} style={{ flexShrink: 0 }} />
           <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
             <span style={{ fontSize: 13.5, fontWeight: 600, color: COLORS.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               Combined Notes
@@ -1113,23 +1184,23 @@ function FolderNotesView({
         </div>
       </div>
 
-      {/* Source chips: every recording that fed this note */}
+      {/* Source references: rectangular tags, no pill capsules */}
       <div style={{
         display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap",
-        padding: "8px 20px", borderBottom: `1px solid ${COLORS.border}`, background: COLORS.sidebarBg, flexShrink: 0,
+        padding: "9px 20px", borderBottom: `1px solid ${COLORS.border}`, background: COLORS.sidebarBg, flexShrink: 0,
       }}>
-        <span style={{ fontSize: 11, color: COLORS.textTertiary, marginRight: 2 }}>
-          {sources.length} source{sources.length === 1 ? "" : "s"}:
+        <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.textTertiary, marginRight: 4 }}>
+          {sources.length} source{sources.length === 1 ? "" : "s"}
         </span>
         {sources.map((s, i) => (
           <span key={i} title={s.label} style={{
-            ...rowIn(i, 45),
-            display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: COLORS.textSecondary,
-            background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderRadius: 999, padding: "2px 8px", maxWidth: 200,
-            transition: "transform 140ms ease, border-color 140ms ease",
+            ...rowIn(i, 40),
+            display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 550, color: COLORS.textSecondary,
+            background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderRadius: 7, padding: "3px 8px", maxWidth: 210,
+            transition: "border-color 140ms ease",
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "translateY(-1px)"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.border; e.currentTarget.style.transform = "translateY(0)"; }}
+          onMouseEnter={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; }}
+          onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.border; }}
           >
             <Disc size={10} style={{ flexShrink: 0 }} />
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.label}</span>
@@ -1138,24 +1209,26 @@ function FolderNotesView({
       </div>
 
       {/* Content */}
-      <div style={{ flex: 1, overflowY: "auto", padding: "16px 24px" }}>
-        {isGenerating && <GeneratingPanel progress={progress} />}
+      <div style={{ flex: 1, overflowY: "auto", padding: "20px 28px" }}>
+        <div style={{ maxWidth: 780, margin: "0 auto" }}>
+          {isGenerating && <GeneratingPanel progress={progress} />}
 
-        {error && (
-          <div style={{ padding: 12, background: "rgba(255,93,93,0.12)", borderRadius: 8, color: COLORS.red, fontSize: 12, marginBottom: 12 }}>
-            {error}
-          </div>
-        )}
+          {error && (
+            <div style={{ padding: 12, background: "rgba(255,93,93,0.12)", borderRadius: 9, color: COLORS.red, fontSize: 12, marginBottom: 12 }}>
+              {error}
+            </div>
+          )}
 
-        {notes && !isGenerating && (
-          <div className="ai-notes-content">{renderAiNotesFormatted(notes)}</div>
-        )}
+          {notes && !isGenerating && (
+            <div className="ai-notes-content">{renderAiNotesFormatted(notes)}</div>
+          )}
 
-        {isGenerating && !notes && !error && (
-          <div style={{ padding: "24px 0", textAlign: "center", color: COLORS.textTertiary, fontSize: 13 }}>
-            Analyzing {sources.length} recording{sources.length === 1 ? "" : "s"} — this may take a while…
-          </div>
-        )}
+          {isGenerating && !notes && !error && (
+            <div style={{ padding: "24px 0", textAlign: "center", color: COLORS.textTertiary, fontSize: 13 }}>
+              Synthesizing {sources.length} recording{sources.length === 1 ? "" : "s"}…
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Footer: back + regenerate */}
@@ -1165,14 +1238,14 @@ function FolderNotesView({
       }}>
         <button onClick={onClose} style={{
           display: "flex", alignItems: "center", gap: 6, border: `1px solid ${COLORS.borderStrong}`,
-          background: COLORS.surface, color: COLORS.text, fontSize: 12.5, fontWeight: 500,
-          borderRadius: 999, padding: "7px 14px", cursor: "pointer",
+          background: COLORS.surface, color: COLORS.text, fontSize: 12.5, fontWeight: 550,
+          borderRadius: 9, padding: "7px 14px", cursor: "pointer",
         }}>
           <ArrowLeft size={13} /> Back to recordings
         </button>
         <button onClick={onRegenerate} disabled={isGenerating} style={{
           display: "flex", alignItems: "center", gap: 6, border: "none", background: CTA.bg, color: CTA.fg,
-          fontSize: 12.5, fontWeight: 500, borderRadius: 999, padding: "7px 14px",
+          fontSize: 12.5, fontWeight: 600, borderRadius: 9, padding: "7px 14px",
           cursor: isGenerating ? "default" : "pointer", opacity: isGenerating ? 0.5 : 1,
         }}>
           <RotateCw size={12} /> {isGenerating ? "Generating…" : "Regenerate"}
@@ -1200,15 +1273,32 @@ export default function MacNoteTaker({
 }) {
   const { settings, getActiveOpenRouterKeys, hasAnyKey } = useSettings();
 
+  // Customize → Record screen: the ten stage arrangements and the six
+  // per-element colour overrides. Empty colour means "follow the theme".
+  const customize = normalizeCustomization(settings?.customization);
+  const recCfg = customize.recorder;
+  const stageLayout = recorderLayout(recCfg.layout);
+  const stageColors = recCfg.colors || {};
+  const tint = (key, fallback) => stageColors[key] || fallback;
+  const sidebarVisible = stageLayout.sidebar !== "none";
+  const panelVisible = stageLayout.panel !== "hidden";
+  const timerFontSize = timerSizeValue(recCfg.timerSize);
+  const timerFontWeight = timerWeightValue(recCfg.timerWeight);
+  const panelWidth = recCfg.panelWidth || 400;
+  const stageFramed = recCfg.stageFrame !== "open";
+
   // Local-model gate: while Parakeet is still installing or downloading, record
   // must NOT start a session before Parakeet is ready
   // and paint a red error at the bottom. It opens a progress popup instead.
   const localModelSetup = useLocalModelSetup();
   const [modelWaitOpen, setModelWaitOpen] = useState(false);
+  // Gate on ANY local checkpoint, not just Parakeet: switching to Nemotron
+  // must show the same "model still downloading" popup instead of starting a
+  // session that the sidecar cannot serve yet.
   const localModelBlocked =
     localModelSetup.available &&
     (settings?.mode || "local") !== "cloud" &&
-    (settings?.localSttModel || "large") === "parakeet" &&
+    ["parakeet", "qwen3", "nemotron"].includes(settings?.localSttModel) &&
     !localModelSetup.ready;
   const [expanded, setExpanded] = useState({});
   const [selectedProjectId, setSelectedProjectId] = useState(null);
@@ -1217,6 +1307,7 @@ export default function MacNoteTaker({
 
   const [creatingProject, setCreatingProject] = useState(false);
   const [creatingSubFor, setCreatingSubFor] = useState(null);
+  const [confirmState, setConfirmState] = useState(null); // { title, message, onConfirm }
 
   // ---- Vault: files attached to the current subfolder ----
   // Metadata (vaultBySub) is OWNED by App (shared with the ⌘K palette) and
@@ -1232,8 +1323,9 @@ export default function MacNoteTaker({
   const [label, setLabel] = useState("Untitled Recording");
   const [elapsed, setElapsed] = useState(0);
   const [notes, setNotes] = useState([]);
+  // The docked notes sheet: free-form writing that belongs to this recording.
   const [noteOpen, setNoteOpen] = useState(false);
-  const [noteInput, setNoteInput] = useState("");
+  const [noteDraft, setNoteDraft] = useState("");
   const [tab, setTab] = useState("transcript");
   const [bars, setBars] = useState(Array.from({ length: 40 }, () => 4));
   const [aiOpen, setAiOpen] = useState(false);
@@ -1315,17 +1407,21 @@ export default function MacNoteTaker({
     notesProvider,
     error: notesError,
     regenerate: regenerateNotes,
+    loadRecordingNotes,
     startFolderNotes,
     clearFolderNotes,
-  } = useAutoNotes(transcript, isTranscribing);
+  } = useAutoNotes(transcript, isTranscribing, noteDraft);
 
   const [isRecording, setIsRecording] = useState(false);
 
   // Live label of the STT engine actually producing the transcript right now.
-  const engineLabel =
-    activeEngine === "parakeet"
-      ? "Local · Parakeet-TDT v3 (streaming)"
-      : "";
+  const engineLabel = activeEngine
+    ? {
+        parakeet: "Local · Parakeet-TDT v3 (streaming)",
+        qwen3: "Local · Qwen3-ASR (streaming)",
+        nemotron: "Local · Nemotron 3.5 ASR (streaming)",
+      }[settings?.localSttModel] || "Local · streaming"
+    : "";
   // The first Parakeet load after launch takes ~a minute. Saying "Listening…"
   // with an empty panel made it look broken; name what is actually happening.
   const listeningLabel = enginePending
@@ -1439,14 +1535,19 @@ export default function MacNoteTaker({
         duration: elapsed,
         transcript,
         notes,
+        notesDraft: noteDraft,
         aiMessages,
         aiNotes,
+        // Which model wrote these notes, and when — so reopening a recording
+        // can put the right label and timestamp back on its notes.
+        aiNotesProvider: notesProvider || list[idx].aiNotesProvider,
+        aiNotesUpdatedAt: notesLastUpdated || list[idx].aiNotesUpdatedAt,
       };
       const nextList = [...list];
       nextList[idx] = updated;
       return { ...prev, [selectedSubprojectId]: nextList };
     });
-  }, [label, elapsed, transcript, notes, aiMessages, aiNotes, activeRecordingId, selectedSubprojectId]);
+  }, [label, elapsed, transcript, notes, noteDraft, aiMessages, aiNotes, notesProvider, notesLastUpdated, activeRecordingId, selectedSubprojectId]);
 
   // Measure the active tab button so the small indicator line can slide under it.
   useEffect(() => {
@@ -1473,6 +1574,21 @@ export default function MacNoteTaker({
       startTranscription();
     }
   }, [isRecording, localModelBlocked, startTranscription, stopTranscription]);
+
+  // The "please wait" popup must get out of the way on its own. It used to
+  // stay over the recorder after the install finished, so the user could start
+  // talking while a card they had already answered sat on top of the page.
+  // The moment the model is usable, close it and start the session they asked
+  // for with the first record press.
+  useEffect(() => {
+    if (!modelWaitOpen || !localModelSetup.ready) return;
+    setModelWaitOpen(false);
+    if (!isRecording) {
+      setIsRecording(true);
+      setAutoScroll(true);
+      startTranscription();
+    }
+  }, [modelWaitOpen, localModelSetup.ready, isRecording, startTranscription]);
 
   const stopRecording = useCallback(() => {
     setIsRecording(false);
@@ -1558,6 +1674,7 @@ export default function MacNoteTaker({
       duration: 0,
       transcript: [],
       notes: [],
+      notesDraft: "",
       aiMessages: [],
       aiNotes: "",
       ambient: true,
@@ -1572,7 +1689,9 @@ export default function MacNoteTaker({
     setElapsed(0);
     setTranscript([]);
     setNotes([]);
+    setNoteDraft("");
     setAiMessages([]);
+    loadRecordingNotes(null);
     clearInterim();
     setTab("transcript");
     setAiOpen(false);
@@ -1582,7 +1701,7 @@ export default function MacNoteTaker({
     startTranscription();
   }, [
     activeRecordingId, isRecording, recordingsBySub, toggleRecording,
-    ensureGeneralFolder, clearInterim, startTranscription,
+    ensureGeneralFolder, clearInterim, startTranscription, loadRecordingNotes,
     localModelBlocked,
     GENERAL_PROJECT_ID, GENERAL_SUB_ID,
   ]);
@@ -1784,20 +1903,29 @@ export default function MacNoteTaker({
     }
   }, [speechError, isRecording, stopTranscription]);
 
-  const handleAddNote = () => {
-    const text = noteInput.trim();
-    if (!text) { setNoteOpen(false); return; }
-    setNotes((prev) => [...prev, { time: formatTime(elapsed), text, timestamp: Date.now() }]);
-    setNoteInput("");
-    setNoteOpen(false);
-    setTab("transcript");
+  // The sheet is free-form now, so the old one-line popover only drops a
+  // timestamp where the caret is — the writing itself is never reshaped.
+  const insertTimestamp = () => {
+    const stamp = `[${formatTime(elapsed)}] `;
+    const el = noteInputRef.current;
+    setNoteDraft((text) => {
+      if (!el) return `${text}${text && !text.endsWith("\n") ? "\n" : ""}${stamp}`;
+      const start = el.selectionStart ?? text.length;
+      const end = el.selectionEnd ?? start;
+      const next = text.slice(0, start) + stamp + text.slice(end);
+      requestAnimationFrame(() => {
+        try { el.focus(); const pos = start + stamp.length; el.setSelectionRange(pos, pos); } catch {}
+      });
+      return next;
+    });
   };
 
   const handleDownload = () => {
     const transcriptBody = transcript.length === 0 ? "(none)" : transcript.map((l) => `[${l.time}] ${l.text}`).join("\n");
     const notesBody = notes.length === 0 ? "(none)" : notes.map((n) => `[${n.time}] ${n.text}`).join("\n");
     const aiNotesBody = aiNotes || "(none)";
-    const body = `${label}\n\nTRANSCRIPT\n\n${transcriptBody}\n\nNOTES\n\n${notesBody}\n\nAI NOTES\n\n${aiNotesBody}`;
+    const draftBody = noteDraft.trim() || "(none)";
+    const body = `${label}\n\nTRANSCRIPT\n\n${transcriptBody}\n\nNOTES\n\n${notesBody}\n\nFREE NOTES\n\n${draftBody}\n\nAI NOTES\n\n${aiNotesBody}`;
     const blob = new Blob([body], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1825,7 +1953,7 @@ export default function MacNoteTaker({
       let keys = {
         openrouterKeys: getActiveOpenRouterKeys(),
         aiProvider: settings?.aiProvider || "cloud",
-        localLlmModel: settings?.localLlmModel || "qwen2.5-3b",
+        localLlmModel: settings?.localLlmModel || "qwen3-8b",
       };
       try {
         const plain = await window.settingsAPI?.getPlain?.();
@@ -1944,39 +2072,58 @@ export default function MacNoteTaker({
     if (pid === GENERAL_PROJECT_ID) return;
     const proj = projects.find((p) => p.id === pid);
     const subIds = (proj?.subprojects || []).map((s) => s.id);
-    if (!window.confirm(`Delete project "${proj?.name}" with all its subprojects and recordings?`)) return;
-    setProjects((prev) => prev.filter((p) => p.id !== pid));
-    setRecordingsBySub((prev) => {
-      const next = { ...prev };
-      subIds.forEach((id) => delete next[id]);
-      return next;
+    setConfirmState({
+      title: `Delete "${proj?.name || "project"}"?`,
+      message: "This will permanently delete the project along with all its folders and recordings.",
+      onConfirm: () => {
+        setConfirmState(null);
+        setProjects((prev) => prev.filter((p) => p.id !== pid));
+        setRecordingsBySub((prev) => {
+          const next = { ...prev };
+          subIds.forEach((id) => delete next[id]);
+          return next;
+        });
+        subIds.forEach((id) => clearSelectionIfRemoved(id));
+      },
     });
-    subIds.forEach((id) => clearSelectionIfRemoved(id));
   };
 
   const removeSubproject = (pid, sid) => {
     // The inbox subfolder is the General Folder itself — not removable.
     if (pid === GENERAL_PROJECT_ID || sid === GENERAL_SUB_ID) return;
     const sub = projects.find((p) => p.id === pid)?.subprojects.find((s) => s.id === sid);
-    if (!window.confirm(`Delete subproject "${sub?.name}" with all its recordings?`)) return;
-    setProjects((prev) =>
-      prev.map((p) => (p.id !== pid ? p : { ...p, subprojects: p.subprojects.filter((s) => s.id !== sid) }))
-    );
-    setRecordingsBySub((prev) => {
-      const next = { ...prev };
-      delete next[sid];
-      return next;
+    setConfirmState({
+      title: `Delete "${sub?.name || "folder"}"?`,
+      message: "All recordings inside this folder will be permanently removed.",
+      onConfirm: () => {
+        setConfirmState(null);
+        setProjects((prev) =>
+          prev.map((p) => (p.id !== pid ? p : { ...p, subprojects: p.subprojects.filter((s) => s.id !== sid) }))
+        );
+        setRecordingsBySub((prev) => {
+          const next = { ...prev };
+          delete next[sid];
+          return next;
+        });
+        clearSelectionIfRemoved(sid);
+      },
     });
-    clearSelectionIfRemoved(sid);
   };
 
   const removeRecording = (sid, rid) => {
-    if (!window.confirm("Delete this recording with its transcript, notes and AI summary?")) return;
-    setRecordingsBySub((prev) => ({ ...prev, [sid]: (prev[sid] || []).filter((r) => r.id !== rid) }));
-    if (activeRecordingId === rid) {
-      setActiveRecordingId(null);
-      stopTranscription();
-    }
+    const rec = (recordingsBySub[sid] || []).find((r) => r.id === rid);
+    setConfirmState({
+      title: `Delete "${rec?.label || "this recording"}"?`,
+      message: "Its transcript, notes, and AI summary will be permanently removed.",
+      onConfirm: () => {
+        setConfirmState(null);
+        setRecordingsBySub((prev) => ({ ...prev, [sid]: (prev[sid] || []).filter((r) => r.id !== rid) }));
+        if (activeRecordingId === rid) {
+          setActiveRecordingId(null);
+          stopTranscription();
+        }
+      },
+    });
   };
 
   const openRecording = (rec, fromDashboard = false) => {
@@ -1987,7 +2134,12 @@ export default function MacNoteTaker({
     setElapsed(rec.duration || 0);
     setTranscript(rec.transcript || []);
     setNotes(rec.notes || []);
+    setNoteDraft(rec.notesDraft || "");
+    setNoteOpen(false);
     setAiMessages(rec.aiMessages || []);
+    // Notes belong to the recording, never to the view: a new or different
+    // recording must not inherit the last one's summary or model chip.
+    loadRecordingNotes(rec);
     clearInterim();
     setTab("transcript");
     setAiOpen(false);
@@ -2013,7 +2165,7 @@ export default function MacNoteTaker({
     const id = genId();
     const rec = {
       id, label: "Untitled Recording", createdAt: Date.now(),
-      duration: 0, transcript: [], notes: [], aiMessages: [], aiNotes: "",
+      duration: 0, transcript: [], notes: [], notesDraft: "", aiMessages: [], aiNotes: "",
     };
     setRecordingsBySub((prev) => ({
       ...prev,
@@ -2098,29 +2250,33 @@ export default function MacNoteTaker({
   };
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+    <div
+      className="ovio-font-record"
+      style={{
+        flex: 1, display: "flex", flexDirection: "column", overflow: "hidden",
+        "--ovio-font-record": fontStack(customize.fonts.recorder),
+        fontFamily: fontStack(customize.fonts.recorder),
+      }}
+    >
       <style>{ANIM_CSS}</style>
       {/* Top bar */}
-      <div style={{
-        height: 52, minHeight: 52, display: "flex", alignItems: "center",
-        padding: "0 16px",
-        // macOS: clear the traffic lights. Windows: clear the caption buttons.
-        paddingLeft: IS_MAC ? 80 : 18,
-        paddingRight: IS_WIN ? 148 : 16,
+      <div className="ov-rec-top" style={{
+        height: 48, minHeight: 48, display: "flex", alignItems: "center",
+        padding: "0 18px",
         borderBottom: `1px solid ${COLORS.border}`, background: COLORS.surface,
         gap: 10,
-        animation: "ovioFadeDown 340ms cubic-bezier(.22,1,.36,1) both",
+        animation: "ovioFadeDown 300ms cubic-bezier(.22,1,.36,1) both",
       }}>
         {activeRecordingId ? (
           <>
-            <div style={{ WebkitAppRegion: "no-drag" }}><IconButton onClick={backToList} title="Back to recordings"><ArrowLeft size={16} /></IconButton></div>
+            <IconButton onClick={backToList} title="Back to recordings"><ArrowLeft size={16} /></IconButton>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: COLORS.textSecondary, minWidth: 0 }}>
               {currentProject ? (
                 <button
                   onClick={(e) => { e.stopPropagation(); goToProject(currentProject.id); }}
                   title={`Go to project "${currentProject.name}"`}
                   style={{
-                    whiteSpace: "nowrap", WebkitAppRegion: "no-drag", flexShrink: 0,
+                    whiteSpace: "nowrap", flexShrink: 0,
                     border: "none", background: "transparent", padding: 0, margin: 0,
                     font: "inherit", fontSize: 13, color: COLORS.textSecondary, cursor: "pointer",
                     transition: "color 120ms ease",
@@ -2131,7 +2287,7 @@ export default function MacNoteTaker({
                   {currentProject.name}
                 </button>
               ) : (
-                <span style={{ whiteSpace: "nowrap", WebkitAppRegion: "no-drag" }}>…</span>
+                <span style={{ whiteSpace: "nowrap" }}>…</span>
               )}
               <ChevronRight size={12} style={{ flexShrink: 0 }} />
               {currentSubproject ? (
@@ -2139,7 +2295,7 @@ export default function MacNoteTaker({
                   onClick={(e) => { e.stopPropagation(); goToSubproject(currentProject.id, currentSubproject.id); }}
                   title={`Go to recordings in "${currentSubproject.name}"`}
                   style={{
-                    whiteSpace: "nowrap", WebkitAppRegion: "no-drag", flexShrink: 0,
+                    whiteSpace: "nowrap", flexShrink: 0,
                     border: "none", background: "transparent", padding: 0, margin: 0,
                     font: "inherit", fontSize: 13, color: COLORS.textSecondary, cursor: "pointer",
                     transition: "color 120ms ease",
@@ -2150,7 +2306,7 @@ export default function MacNoteTaker({
                   {currentSubproject.name}
                 </button>
               ) : (
-                <span style={{ whiteSpace: "nowrap", WebkitAppRegion: "no-drag" }}>…</span>
+                <span style={{ whiteSpace: "nowrap" }}>…</span>
               )}
               <ChevronRight size={12} style={{ flexShrink: 0 }} />
               {editingLabel ? (
@@ -2158,25 +2314,29 @@ export default function MacNoteTaker({
                   ref={labelInputRef} value={label} onChange={(e) => setLabel(e.target.value)}
                   onBlur={() => setEditingLabel(false)}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") setEditingLabel(false); }}
-                  style={{ fontSize: 13, fontWeight: 600, color: COLORS.text, border: "none", outline: "none", background: "transparent", fontFamily: FONT, padding: 0, minWidth: 120, WebkitAppRegion: "no-drag" }}
+                  style={{ fontSize: 13, fontWeight: 620, color: COLORS.text, border: "none", outline: "none", background: "transparent", fontFamily: FONT, padding: 0, minWidth: 140 }}
                 />
               ) : (
                 <span onClick={() => setEditingLabel(true)} title="Click to rename"
-                  style={{ fontSize: 13, fontWeight: 600, color: COLORS.text, cursor: "text", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", WebkitAppRegion: "no-drag" }}>
+                  style={{ fontSize: 13, fontWeight: 620, color: COLORS.text, cursor: "text", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                   {label}
                 </span>
               )}
             </div>
-            <div style={{ flex: 1, WebkitAppRegion: "drag", alignSelf: "stretch", cursor: "default" }} />
-            <span style={{ width: 8, height: 8, borderRadius: 999, background: isRecording ? COLORS.red : COLORS.textTertiary }} />
-            <span style={{ fontSize: 13, color: COLORS.textSecondary, fontVariantNumeric: "tabular-nums" }}>{formatTime(elapsed)}</span>
+            <div style={{ flex: 1 }} />
+            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 10px", borderRadius: 7, background: COLORS.surfaceWell, border: `1px solid ${COLORS.border}` }}>
+              <span style={{ width: 7, height: 7, borderRadius: 2, background: isRecording ? COLORS.red : COLORS.textTertiary }} />
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: COLORS.text, fontVariantNumeric: "tabular-nums" }}>{formatTime(elapsed)}</span>
+            </div>
           </>
         ) : (
           <>
-            <div style={{ fontSize: 14, fontWeight: 600, color: COLORS.text }}>
-              {currentProject && currentSubproject ? `${currentProject.name} / ${currentSubproject.name}` : "Ovio"}
+            <div style={{ fontSize: 13.5, fontWeight: 620, color: COLORS.text, letterSpacing: "-0.01em" }}>
+              {currentProject && currentSubproject
+                ? (currentProject.name === currentSubproject.name ? currentProject.name : `${currentProject.name} / ${currentSubproject.name}`)
+                : "Recorder Studio"}
             </div>
-            <div style={{ flex: 1, WebkitAppRegion: "drag", alignSelf: "stretch", cursor: "default" }} />
+            <div style={{ flex: 1 }} />
           </>
         )}
       </div>
@@ -2184,8 +2344,15 @@ export default function MacNoteTaker({
       {/* Body */}
       <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
         {/* Sidebar — Finder-style source list */}
-        <div data-tour="recorder-sidebar" style={{ width: 240, minWidth: 240, display: "flex", flexDirection: "column", borderRight: `1px solid ${COLORS.border}`, background: COLORS.sidebarBg }}>
-          <div style={{ flex: 1, overflowY: "auto", padding: "10px 8px" }}>
+        <div data-tour="recorder-sidebar" className="ov-rec-side" style={{
+          width: 240, minWidth: 240, flexDirection: "column",
+          display: sidebarVisible ? "flex" : "none",
+          order: stageLayout.sidebar === "right" ? 3 : 0,
+          borderRight: stageLayout.sidebar === "right" ? "none" : `1px solid ${COLORS.border}`,
+          borderLeft: stageLayout.sidebar === "right" ? `1px solid ${COLORS.border}` : "none",
+          background: tint("sidebar", COLORS.sidebarBg),
+        }}>
+          <div className="ov-rec-tree" style={{ flex: 1, overflowY: "auto", padding: "10px 8px" }}>
             {/* ===== General Folder — the pinned inbox. Distinct design:
                 no expand chevron, no subprojects, no rename/delete; a glowing
                 inbox chip + live count. Everything recorded from the popup
@@ -2211,11 +2378,11 @@ export default function MacNoteTaker({
                   onMouseLeave={(e) => { if (!isSel) e.currentTarget.style.borderColor = COLORS.border; }}
                 >
                   <div style={{
-                    width: 30, height: 30, borderRadius: 9, flexShrink: 0,
-                    background: COLORS.accentSoft, border: `1px solid rgba(198,245,95,0.4)`,
+                    width: 30, height: 30, borderRadius: "var(--ovio-radius-tile, 8px)", flexShrink: 0,
+                    background: COLORS.surfaceWell, border: `1px solid ${COLORS.border}`,
                     display: "flex", alignItems: "center", justifyContent: "center",
                   }}>
-                    <Inbox size={15} color={COLORS.blueBright} />
+                    <Inbox size={15} color={COLORS.textSecondary} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 12.5, fontWeight: 700, color: COLORS.text, letterSpacing: -0.1 }}>General Folder</div>
@@ -2223,9 +2390,8 @@ export default function MacNoteTaker({
                   </div>
                   {count > 0 && (
                     <span style={{
-                      fontSize: 10, fontWeight: 700, fontVariantNumeric: "tabular-nums",
-                      color: COLORS.blueBright, background: COLORS.accentSoft,
-                      borderRadius: 999, padding: "2px 7px", flexShrink: 0,
+                      fontSize: 11, fontWeight: 650, fontVariantNumeric: "tabular-nums",
+                      color: COLORS.textSecondary, flexShrink: 0,
                     }}>{count}</span>
                   )}
                 </div>
@@ -2281,7 +2447,7 @@ export default function MacNoteTaker({
                         opacity transition instead of popping in */}
                     <div style={{
                       overflow: "hidden",
-                      maxHeight: expanded[p.id] ? `${(p.subprojects.length + (creatingSubFor === p.id ? 1 : 0)) * 30 + 30}px` : 0,
+                      maxHeight: expanded[p.id] ? `${(p.subprojects.length + (creatingSubFor === p.id ? 1 : 0)) * 25 + 8}px` : 0,
                       opacity: expanded[p.id] ? 1 : 0,
                       marginTop: expanded[p.id] ? 1 : 0,
                       transition: "max-height 260ms cubic-bezier(.22,1,.36,1), opacity 200ms ease, margin-top 260ms cubic-bezier(.22,1,.36,1)",
@@ -2341,23 +2507,58 @@ export default function MacNoteTaker({
 
         {/* Main area */}
         {!selectedSubprojectId ? (
-          <div data-tour="recorder-stage" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", background: COLORS.windowBg }}>
-            {/* Recording and transcription are local and need no key, so a
-                missing API key must not replace the place where you start a
-                take — it is only called out inside the AI Notes tab. */}
-            <div style={{ ...stepIn(0), display: "flex", flexDirection: "column", alignItems: "center", gap: 8, textAlign: "center" }}>
-              <div style={{ fontSize: 16, fontWeight: 700, color: COLORS.text }}>Let&apos;s set up your recording space</div>
-              <div style={{ color: COLORS.textSecondary, lineHeight: 1.6, fontSize: 13.5 }}>
-                Select a subproject from the sidebar<br />
-                or create one to start recording
-              </div>
-              <button onClick={() => setCreatingProject(true)} style={{
-                display: "flex", alignItems: "center", gap: 6, marginTop: 6,
-                background: CTA.bg, color: CTA.fg, border: "none", fontWeight: 600,
-                fontSize: 12.5, borderRadius: 999, padding: "8px 16px", cursor: "pointer",
+          <div data-tour="recorder-stage" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 28, background: COLORS.windowBg }}>
+            <div style={{
+              ...stepIn(0),
+              width: "min(440px, 100%)",
+              backgroundColor: COLORS.surface,
+              backgroundImage: COLORS.cardSheen,
+              border: `1px solid ${COLORS.border}`,
+              borderRadius: 16,
+              boxShadow: COLORS.cardShadow,
+              padding: "28px 26px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 12,
+              textAlign: "center",
+            }}>
+              <div style={{
+                width: 48, height: 48, borderRadius: "var(--ovio-radius-tile, 10px)",
+                background: COLORS.surfaceWell, border: `1px solid ${COLORS.border}`,
+                color: COLORS.text, display: "flex", alignItems: "center", justifyContent: "center",
+                marginBottom: 4,
               }}>
-                <Plus size={14} /> New project
-              </button>
+                <Mic size={20} />
+              </div>
+              <div style={{ fontSize: 18, fontWeight: 620, color: COLORS.text, letterSpacing: "-0.02em" }}>
+                Choose a recording folder
+              </div>
+              <div style={{ color: COLORS.textSecondary, lineHeight: 1.55, fontSize: 13, maxWidth: 340 }}>
+                Pick a folder from the left explorer, jump straight into General Folder, or create a new project.
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                <button
+                  onClick={() => selectSubproject(GENERAL_PROJECT_ID, GENERAL_SUB_ID)}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 6,
+                    background: COLORS.surfaceWell, color: COLORS.text, border: `1px solid ${COLORS.borderStrong}`,
+                    fontWeight: 580, fontSize: 12.5, borderRadius: "var(--ovio-radius-chip, 8px)", padding: "8px 14px", cursor: "pointer",
+                  }}
+                >
+                  <Inbox size={13} color={COLORS.textSecondary} /> Open General Folder
+                </button>
+                <button
+                  onClick={() => setCreatingProject(true)}
+                  style={{
+                    display: "inline-flex", alignItems: "center", gap: 6,
+                    background: CTA.bg, color: CTA.fg, border: "none", fontWeight: 600,
+                    fontSize: 12.5, borderRadius: 9, padding: "8px 15px", cursor: "pointer",
+                  }}
+                >
+                  <Plus size={14} /> New project
+                </button>
+              </div>
             </div>
           </div>
         ) : folderNotesOpen ? (
@@ -2376,8 +2577,15 @@ export default function MacNoteTaker({
           />
         ) : !activeRecordingId ? (
           <div style={{ flex: 1, display: "flex", flexDirection: "column", background: COLORS.windowBg }}>
-            <div style={{ height: 48, minHeight: 48, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 20px", borderBottom: `1px solid ${COLORS.border}`, background: COLORS.surface, animation: "ovioFadeDown 320ms cubic-bezier(.22,1,.36,1) both" }}>
-              <span style={{ fontSize: 13, color: COLORS.textSecondary }}>{currentRecordings.length} recording{currentRecordings.length === 1 ? "" : "s"}</span>
+            <div style={{ height: 52, minHeight: 52, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 22px", borderBottom: `1px solid ${COLORS.border}`, background: COLORS.surface, animation: "ovioFadeDown 280ms cubic-bezier(.22,1,.36,1) both" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 13.5, fontWeight: 600, color: COLORS.text }}>{currentRecordings.length} recording{currentRecordings.length === 1 ? "" : "s"}</span>
+                {currentRecordings.length > 0 && (
+                  <span style={{ fontSize: 12, color: COLORS.textTertiary, fontVariantNumeric: "tabular-nums" }}>
+                    · {formatTime(currentRecordings.reduce((acc, r) => acc + (r.duration || 0), 0))} total
+                  </span>
+                )}
+              </div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <button
                   onClick={addFiles}
@@ -2386,12 +2594,10 @@ export default function MacNoteTaker({
                   style={{
                     display: "flex", alignItems: "center", gap: 6, border: `1px solid ${COLORS.borderStrong}`,
                     background: COLORS.surface, color: COLORS.text,
-                    fontSize: 12.5, fontWeight: 500, borderRadius: 999, padding: "6px 13px",
+                    fontSize: 12.5, fontWeight: 550, borderRadius: 9, padding: "6px 12px",
                     cursor: vaultBusy ? "wait" : "pointer",
-                    transition: "transform 120ms ease, border-color 160ms ease, background 160ms ease",
+                    transition: "border-color 160ms ease, background 160ms ease",
                   }}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "translateY(-1px)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "translateY(0)"; }}
                 >
                   <Paperclip size={13} /> Add Files
                 </button>
@@ -2404,41 +2610,53 @@ export default function MacNoteTaker({
                   style={{
                     display: "flex", alignItems: "center", gap: 6, border: `1px solid ${COLORS.borderStrong}`,
                     background: COLORS.surface, color: eligibleRecordings.length === 0 ? COLORS.textTertiary : COLORS.text,
-                    fontSize: 12.5, fontWeight: 500, borderRadius: 999, padding: "6px 13px",
+                    fontSize: 12.5, fontWeight: 550, borderRadius: 9, padding: "6px 12px",
                     cursor: eligibleRecordings.length === 0 ? "default" : "pointer",
                     opacity: eligibleRecordings.length === 0 ? 0.55 : 1,
-                    transition: "transform 120ms ease, border-color 160ms ease, background 160ms ease",
+                    transition: "border-color 160ms ease, background 160ms ease",
                   }}
-                  onMouseEnter={(e) => { if (eligibleRecordings.length > 0) { e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "translateY(-1px)"; } }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "translateY(0)"; }}
                 >
                   <Layers size={13} /> Combine Notes
                 </button>
-                <button onClick={createRecording} title="Start a new recording" style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: CTA.bg, color: CTA.fg, fontSize: 12.5, fontWeight: 500, borderRadius: 999, padding: "7px 14px", cursor: "pointer", transition: "transform 120ms ease, background 160ms ease" }}
+                <button onClick={createRecording} title="Start a new recording" style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: CTA.bg, color: CTA.fg, fontSize: 12.5, fontWeight: 600, borderRadius: 9, padding: "7px 14px", cursor: "pointer", transition: "background 160ms ease" }}
                   onMouseEnter={(e) => { e.currentTarget.style.background = CTA.bgHover; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = CTA.bg; }}>
                   <Mic size={13} /> New Recording
                 </button>
               </div>
             </div>
-            <div style={{ flex: 1, overflowY: "auto", padding: "16px 24px" }}>
+            <div style={{ flex: 1, overflowY: "auto", padding: "18px 24px" }}>
               {currentRecordings.length === 0 ? (
-                <div style={{ fontSize: 13, color: COLORS.textTertiary, marginTop: 12, lineHeight: 1.6 }}>No recordings yet. Click "New Recording" to start.</div>
+                <div style={{
+                  background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderRadius: 14,
+                  padding: "32px 24px", textAlign: "center", color: COLORS.textTertiary, fontSize: 13, lineHeight: 1.6,
+                }}>
+                  No recordings in this folder yet. Click <strong style={{ color: COLORS.text }}>New Recording</strong> to start capturing.
+                </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {currentRecordings.map((rec, i) => (
-                    <div key={rec.id} data-rec-id={rec.id} onClick={() => openRecording(rec)}
+                    <div key={rec.id} data-rec-id={rec.id} className="ov-rec-row" onClick={() => openRecording(rec)}
                       style={{
                         ...rowIn(i),
                         animation: flyingOutId === rec.id ? "ovioFlyOut 300ms ease both" : rowIn(i).animation,
                         position: "relative",
-                        display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", background: COLORS.surface, border: `1px solid ${COLORS.border}`, borderRadius: 10, cursor: "pointer",
-                        transition: "transform 150ms ease, border-color 150ms ease, box-shadow 180ms ease",
+                        display: "flex", alignItems: "center", gap: 12, padding: "13px 15px",
+                        backgroundColor: COLORS.surface, backgroundImage: COLORS.cardSheen,
+                        border: `1px solid ${COLORS.border}`, borderRadius: 12,
+                        boxShadow: COLORS.cardShadow,
+                        cursor: "pointer",
+                        transition: "transform 150ms ease, border-color 150ms ease, background 150ms ease",
                       }}
-                      onMouseEnter={(e) => { setHoveredId(rec.id); e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 5px 14px rgba(0,0,0,0.08)"; }}
-                      onMouseLeave={(e) => { setHoveredId(null); e.currentTarget.style.borderColor = COLORS.border; e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "none"; }}>
-                      <div style={{ width: 34, height: 34, borderRadius: 999, background: COLORS.surface2, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                        <Disc size={15} color={COLORS.textSecondary} />
+                      onMouseEnter={(e) => { setHoveredId(rec.id); e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "translateY(-1px)"; }}
+                      onMouseLeave={(e) => { setHoveredId(null); e.currentTarget.style.borderColor = COLORS.border; e.currentTarget.style.transform = "translateY(0)"; }}>
+                      <div style={{
+                        width: 36, height: 36, borderRadius: "var(--ovio-radius-tile, 8px)",
+                        background: COLORS.surfaceWell,
+                        border: `1px solid ${COLORS.border}`,
+                        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+                      }}>
+                        <Disc size={15} color={rec.aiNotes ? COLORS.text : COLORS.textTertiary} />
                       </div>
                       {renamingItem?.kind === "recording" && renamingItem.id === rec.id ? (
                         <div style={{ flex: 1, minWidth: 0 }} onClick={(e) => e.stopPropagation()}>
@@ -2446,8 +2664,11 @@ export default function MacNoteTaker({
                         </div>
                       ) : (
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 13.5, fontWeight: 500, color: COLORS.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rec.label}</div>
-                          <div style={{ fontSize: 12, color: COLORS.textTertiary, marginTop: 1 }}>{formatDate(rec.createdAt)}</div>
+                          <div style={{ fontSize: 13.5, fontWeight: 600, color: COLORS.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rec.label}</div>
+                          <div style={{ fontSize: 11.5, color: COLORS.textTertiary, marginTop: 2, display: "flex", alignItems: "center", gap: 8 }}>
+                            <span>{formatDate(rec.createdAt)}</span>
+                            {(rec.transcript?.length || 0) > 0 && <span>· {rec.transcript.length} lines</span>}
+                          </div>
                         </div>
                       )}
                       {hoveredId === rec.id && renamingItem?.id !== rec.id && (
@@ -2457,14 +2678,21 @@ export default function MacNoteTaker({
                           <IconButton onClick={(e) => { e.stopPropagation(); removeRecording(selectedSubprojectId, rec.id); }} title="Delete recording" small><Trash2 size={12} /></IconButton>
                         </>
                       )}
-                      <div style={{ fontSize: 12, color: COLORS.textTertiary, fontVariantNumeric: "tabular-nums" }}>{formatTime(rec.duration || 0)}</div>
+                      {rec.aiNotes && (
+                        <span style={{
+                          fontSize: 10.5, fontWeight: 560, color: COLORS.textSecondary,
+                          whiteSpace: "nowrap", letterSpacing: "0.01em",
+                        }}>
+                          Notes ready
+                        </span>
+                      )}
+                      <div style={{ fontSize: 12, fontWeight: 550, color: COLORS.textSecondary, fontVariantNumeric: "tabular-nums" }}>{formatTime(rec.duration || 0)}</div>
                       <ChevronRight size={15} color={COLORS.textTertiary}
                         style={{
-                          opacity: hoveredId === rec.id ? 1 : 0,
-                          transform: hoveredId === rec.id ? "translateX(0)" : "translateX(-4px)",
+                          opacity: hoveredId === rec.id ? 1 : 0.45,
+                          transform: hoveredId === rec.id ? "translateX(2px)" : "translateX(0)",
                           transition: "opacity 160ms ease, transform 160ms ease",
                         }} />
-                      {/* Transfer popup moved to a centered modal (TransferModal) */}
                       {movePickFor === rec.id && (
                         <TransferModal
                           open
@@ -2483,108 +2711,218 @@ export default function MacNoteTaker({
 
             {/* ===== Vault — bottom drawer, pinned at the foot of the folder view.
                 Hidden until files are added or opened manually. ===== */}
-            <div style={{ flexShrink: 0, padding: "0 24px 14px", background: COLORS.windowBg }}>
-              <VaultSection
-                files={currentVaultFiles}
-                busy={vaultBusy}
-                open={vaultOpen}
-                onToggle={() => setVaultOpen((v) => !v)}
-                onAdd={addFiles}
-                onView={viewFile}
-                onRemove={removeFile}
-              />
-            </div>
+            {recCfg.showVault !== false && (
+              <div style={{ flexShrink: 0, padding: "0 24px 14px", background: COLORS.windowBg }}>
+                <VaultSection
+                  files={currentVaultFiles}
+                  busy={vaultBusy}
+                  open={vaultOpen}
+                  onToggle={() => setVaultOpen((v) => !v)}
+                  onAdd={addFiles}
+                  onView={viewFile}
+                  onRemove={removeFile}
+                />
+              </div>
+            )}
           </div>
         ) : (
-          <>
-            {/* Recording area */}
-            <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 40, background: COLORS.windowBg, position: "relative", animation: "ovioScaleIn 420ms cubic-bezier(.22,1,.36,1) both" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 4, height: 64, animation: "ovioFadeUp 420ms cubic-bezier(.22,1,.36,1) both" }}>
-                {bars.map((h, i) => (
-                  <div key={i} style={{
-                    width: 3, height: h, borderRadius: 2,
-                    background: isRecording ? COLORS.text : COLORS.borderStrong,
-                    transition: "height 220ms ease, background 180ms ease",
-                    animation: `ovioGrowBar 520ms cubic-bezier(.22,1,.36,1) ${Math.min(i * 16, 400)}ms both`,
-                  }} />
-                ))}
-              </div>
-
-              <div style={{ fontSize: 64, fontWeight: 200, letterSpacing: 1, color: COLORS.text, fontVariantNumeric: "tabular-nums", animation: "ovioPopIn 560ms cubic-bezier(.22,1,.36,1) both" }}>{formatTime(elapsed)}</div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: 28, animation: "ovioFadeUp 480ms 120ms cubic-bezier(.22,1,.36,1) both" }}>
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-                  <button onClick={() => setNoteOpen((o) => !o)} title="Add a note"
-                    style={{ width: 52, height: 52, borderRadius: 999, border: `1px solid ${COLORS.borderStrong}`, background: noteOpen ? COLORS.text : COLORS.surface, color: noteOpen ? COLORS.text : COLORS.text, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 150ms ease, color 150ms ease, transform 120ms ease, border-color 150ms ease", transform: "scale(1)" }}
-                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = COLORS.text; e.currentTarget.style.transform = "scale(1.06)"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "scale(1)"; }}>
-                    <PenLine size={18} />
-                  </button>
-                  <span style={{ fontSize: 11.5, color: COLORS.textSecondary }}>Add note</span>
-                </div>
-
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
-                  <div style={{ position: "relative" }}>
-                    {isRecording && (
-                      <>
-                        <span style={{ position: "absolute", inset: 0, borderRadius: 999, border: `2px solid ${COLORS.red}`, animation: "ovioRingPulse 1.8s ease-out infinite" }} />
-                        <span style={{ position: "absolute", inset: 0, borderRadius: 999, border: `2px solid ${COLORS.red}`, animation: "ovioRingPulse 1.8s ease-out 0.6s infinite" }} />
-                      </>
+          <div style={{
+            flex: 1, minWidth: 0, minHeight: 0, display: "flex",
+            flexDirection: stageLayout.panel === "bottom" ? "column" : stageLayout.panel === "left" ? "row-reverse" : "row",
+          }}>
+            {/* Recording area — studio instrument card + docked notes sheet */}
+            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: tint("stage", COLORS.windowBg) }}>
+            <div style={{
+              flex: 1, minHeight: 0, display: "flex", flexDirection: "column", alignItems: "center",
+              justifyContent: stageLayout.stage === "top" ? "flex-start" : "center",
+              padding: stageLayout.stage === "top" ? "34px 24px 20px" : "24px",
+              position: "relative", background: tint("stage", COLORS.windowBg),
+              animation: "ovioScaleIn 380ms cubic-bezier(.22,1,.36,1) both",
+            }}>
+              <div style={{
+                width: "min(440px, 100%)",
+                backgroundColor: stageFramed ? tint("stageCard", COLORS.surface) : "transparent",
+                backgroundImage: stageFramed && !stageColors.stageCard ? COLORS.cardSheen : "none",
+                border: stageFramed ? `1px solid ${COLORS.border}` : "none",
+                borderRadius: "var(--ovio-radius-card, 18px)",
+                boxShadow: stageFramed ? COLORS.cardShadow : "none",
+                padding: stageFramed ? "32px 28px 30px" : "24px 16px",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 28,
+              }}>
+                {/* Live engine & line readout */}
+                {(recCfg.showStatusLine !== false || recCfg.showLineCount !== false) && (
+                  <div style={{
+                    display: "flex", alignItems: "center", justifyContent: recCfg.showStatusLine !== false ? "space-between" : "flex-end",
+                    width: "100%", fontSize: 11.5, color: COLORS.textTertiary,
+                  }}>
+                    {recCfg.showStatusLine !== false && (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: isRecording ? COLORS.text : COLORS.textSecondary, fontWeight: 560 }}>
+                        <span style={{ width: 6, height: 6, borderRadius: 2, background: isRecording ? COLORS.red : COLORS.textTertiary }} />
+                        {isRecording ? (enginePending ? "Loading speech model…" : "Listening live") : transcript.length > 0 || interim ? "Paused" : "Ready"}
+                      </span>
                     )}
-                    <button onClick={toggleRecording}
-                      style={{ width: 76, height: 76, borderRadius: 999, border: `1px solid ${COLORS.borderStrong}`, background: COLORS.surface, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: isRecording ? `0 0 0 6px rgba(255,59,48,0.12)` : "0 1px 2px rgba(0,0,0,0.06)", transition: "box-shadow 200ms ease, transform 130ms ease, border-color 150ms ease", position: "relative", transform: "scale(1)" }}
-                      onMouseEnter={(e) => { e.currentTarget.style.borderColor = COLORS.text; e.currentTarget.style.transform = "scale(1.05)"; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.transform = "scale(1)"; }}>
-                      {isRecording ? (
-                        <span key="rec" style={{ display: "flex", animation: "ovioRecordOn 300ms cubic-bezier(.22,1,.36,1) both" }}>
-                          <Square size={22} fill={COLORS.red} color={COLORS.red} />
-                        </span>
-                      ) : (
-                        <span key="pause" style={{ display: "flex", animation: "ovioRecordOff 300ms cubic-bezier(.22,1,.36,1) both" }}>
-                          <div style={{ width: 26, height: 26, borderRadius: 999, background: COLORS.red }} />
-                        </span>
-                      )}
-                    </button>
+                    {recCfg.showLineCount !== false && (
+                      <span style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {transcript.length} {transcript.length === 1 ? "line" : "lines"}
+                      </span>
+                    )}
                   </div>
-                  <span style={{ fontSize: 12, color: COLORS.textSecondary, transition: "color 150ms ease" }}>
-                    {isRecording
-                      ? "Tap to pause"
-                      : localModelBlocked
-                        ? localModelSetup.weightsDownloading
-                          ? `Model downloading · ${localModelSetup.percent}%`
-                          : "Setting up your model…"
-                        : transcript.length > 0 || elapsed > 0
-                          ? "Tap to resume"
-                          : "Tap to record"}
-                  </span>
+                )}
+
+                {/* Precision Waveform */}
+                {recCfg.waveStyle !== "hidden" && (
+                  <div style={{
+                    display: "flex", alignItems: "center",
+                    gap: recCfg.waveStyle === "blocks" ? 5 : recCfg.waveStyle === "minimal" ? 3 : 4,
+                    height: 62, animation: "ovioFadeUp 380ms cubic-bezier(.22,1,.36,1) both",
+                  }}>
+                    {bars.map((h, i) => (
+                      <div key={i} style={{
+                        width: recCfg.waveStyle === "blocks" ? 8 : recCfg.waveStyle === "minimal" ? 1.5 : 3,
+                        height: recCfg.waveStyle === "blocks" ? Math.max(8, Math.round(h * 0.78)) : h,
+                        borderRadius: recCfg.waveStyle === "blocks" ? 2 : 1,
+                        background: isRecording ? tint("wave", COLORS.text) : COLORS.borderStrong,
+                        opacity: isRecording ? (i % 2 === 0 ? 0.92 : 0.58) : 0.45,
+                        transition: "height 220ms ease, background 180ms ease, opacity 180ms ease",
+                      }} />
+                    ))}
+                  </div>
+                )}
+
+                {/* Tabular Studio Timer */}
+                <div style={{
+                  fontSize: timerFontSize, fontWeight: timerFontWeight, letterSpacing: "-0.02em",
+                  lineHeight: 1, color: tint("timer", COLORS.text), fontVariantNumeric: "tabular-nums",
+                }}>
+                  {formatTime(elapsed)}
                 </div>
 
-                <div style={{ width: 52 }} />
+                {/* Transport Controls */}
+                <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                    <button onClick={() => setNoteOpen((o) => !o)} title="Add a note" aria-pressed={noteOpen}
+                      style={{
+                        width: 48, height: 48, borderRadius: "var(--ovio-radius-tile, 10px)",
+                        border: `1px solid ${noteOpen ? COLORS.text : COLORS.borderStrong}`,
+                        background: noteOpen ? CTA.bg : COLORS.surfaceWell,
+                        color: noteOpen ? CTA.fg : COLORS.text,
+                        cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                        transition: "background 150ms ease, color 150ms ease, border-color 150ms ease",
+                      }}
+                    >
+                      <PenLine size={17} />
+                    </button>
+                    <span style={{ fontSize: 11, color: COLORS.textSecondary, fontWeight: 500 }}>Add note</span>
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+                    <div style={{ position: "relative" }}>
+                      {isRecording && (
+                        <>
+                          <span style={{ position: "absolute", inset: 0, borderRadius: 999, border: `2px solid ${COLORS.red}`, animation: "ovioRingPulse 1.8s ease-out infinite" }} />
+                          <span style={{ position: "absolute", inset: 0, borderRadius: 999, border: `2px solid ${COLORS.red}`, animation: "ovioRingPulse 1.8s ease-out 0.6s infinite" }} />
+                        </>
+                      )}
+                      <button onClick={toggleRecording} title={isRecording ? "Pause recording" : "Start recording"} className="ov-rbtn"
+                        style={{
+                          width: 74, height: 74, borderRadius: 999,
+                          border: `1.5px solid ${isRecording ? COLORS.red : COLORS.borderStrong}`,
+                          background: tint("record", COLORS.surfaceWell),
+                          cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                          boxShadow: isRecording ? "0 0 0 6px rgba(240,116,116,0.14)" : "none",
+                          transition: "box-shadow 200ms ease, transform 130ms ease, border-color 150ms ease",
+                          position: "relative",
+                        }}
+                      >
+                        {isRecording ? (
+                          <span key="rec" style={{ display: "flex", animation: "ovioRecordOn 260ms cubic-bezier(.22,1,.36,1) both" }}>
+                            <Square size={20} fill={COLORS.red} color={COLORS.red} />
+                          </span>
+                        ) : (
+                          <span key="pause" style={{ display: "flex", animation: "ovioRecordOff 260ms cubic-bezier(.22,1,.36,1) both" }}>
+                            <div style={{ width: 24, height: 24, borderRadius: 999, background: COLORS.red }} />
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                    <span style={{ fontSize: 11.5, color: COLORS.textSecondary, fontWeight: 550 }}>
+                      {isRecording
+                        ? "Tap to pause"
+                        : localModelBlocked
+                          ? localModelSetup.weightsDownloading
+                            ? `Downloading · ${localModelSetup.percent}%`
+                            : "Setting up model…"
+                          : transcript.length > 0 || elapsed > 0
+                            ? "Tap to resume"
+                            : "Tap to record"}
+                    </span>
+                  </div>
+
+                  {recCfg.showFinishBtn !== false && (
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                      <button
+                        onClick={stopRecording}
+                        disabled={!isRecording && transcript.length === 0 && !interim}
+                        title="Finish and open AI Notes"
+                        style={{
+                          width: 48, height: 48, borderRadius: "var(--ovio-radius-tile, 10px)",
+                          border: `1px solid ${COLORS.borderStrong}`,
+                          background: COLORS.surfaceWell,
+                          color: (!isRecording && transcript.length === 0 && !interim) ? COLORS.textTertiary : COLORS.text,
+                          opacity: (!isRecording && transcript.length === 0 && !interim) ? 0.45 : 1,
+                          cursor: (!isRecording && transcript.length === 0 && !interim) ? "default" : "pointer",
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                          transition: "background 150ms ease, border-color 150ms ease",
+                        }}
+                      >
+                        <Sparkles size={17} />
+                      </button>
+                      <span style={{ fontSize: 11, color: COLORS.textSecondary, fontWeight: 500 }}>AI Notes</span>
+                    </div>
+                  )}
+                </div>
               </div>
-
-              {noteOpen && (
-                <div style={{ position: "absolute", bottom: 128, width: 420, maxWidth: "80%", background: COLORS.surface, border: `1px solid ${COLORS.borderStrong}`, borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.10)", padding: 10, display: "flex", gap: 8, alignItems: "center", animation: "ovioPopIn 200ms cubic-bezier(.22,1,.36,1) both" }}>
-                  <input ref={noteInputRef} value={noteInput} onChange={(e) => setNoteInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") handleAddNote(); if (e.key === "Escape") { setNoteInput(""); setNoteOpen(false); } }}
-                    placeholder={`Note at ${formatTime(elapsed)}…`}
-                    style={{ flex: 1, border: "none", outline: "none", fontSize: 14, fontFamily: FONT, color: COLORS.text, background: "transparent", padding: "6px 4px" }} />
-                  <button onClick={handleAddNote} style={{ border: "none", background: COLORS.blue, color: COLORS.text, fontSize: 12.5, fontWeight: 500, borderRadius: 8, padding: "8px 12px", cursor: "pointer" }}>Save</button>
-                </div>
-              )}
 
               {speechError && (
-                <div style={{ position: "absolute", bottom: 24, fontSize: 12, color: COLORS.red, maxWidth: 420, textAlign: "center", animation: "ovioFadeUp 300ms ease both" }}>{speechError}</div>
+                <div style={{ position: "absolute", bottom: 20, fontSize: 12, color: COLORS.red, maxWidth: 440, textAlign: "center", animation: "ovioFadeUp 260ms ease both" }}>{speechError}</div>
               )}
             </div>
 
-            {/* Right sidebar */}
-            <div style={{ width: 400, minWidth: 400, display: "flex", flexDirection: "column", borderLeft: `1px solid ${COLORS.border}`, background: COLORS.sidebarBg, animation: "ovioSlideLeft 420ms cubic-bezier(.22,1,.36,1) both" }}>
+              <NotesSheet
+                open={noteOpen}
+                value={noteDraft}
+                onChange={setNoteDraft}
+                onClose={() => setNoteOpen(false)}
+                onInsertTimestamp={insertTimestamp}
+                elapsed={elapsed}
+                isRecording={isRecording}
+                label={label}
+                textareaRef={noteInputRef}
+                bgOverride={stageColors.notesBg}
+              />
+            </div>
+
+            {/* Transcript / AI notes panel — side or docked, per Customize */}
+            <div className="ov-rec-panel" style={{
+              display: panelVisible ? "flex" : "none", flexDirection: "column",
+              width: stageLayout.panel === "bottom" ? "100%" : panelWidth,
+              minWidth: stageLayout.panel === "bottom" ? 0 : Math.min(panelWidth, 320),
+              height: stageLayout.panel === "bottom" ? "46%" : undefined,
+              borderLeft: stageLayout.panel === "left" ? "none" : stageLayout.panel === "right" ? `1px solid ${COLORS.border}` : "none",
+              borderRight: stageLayout.panel === "left" ? `1px solid ${COLORS.border}` : "none",
+              borderTop: stageLayout.panel === "bottom" ? `1px solid ${COLORS.border}` : "none",
+              background: tint("panel", COLORS.sidebarBg),
+              animation: "ovioSlideLeft 420ms cubic-bezier(.22,1,.36,1) both",
+            }}>
               {/* Tabs */}
               <div data-tour="recorder-tabs" style={{ height: 48, minHeight: 48, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 10px 0 12px", borderBottom: `1px solid ${COLORS.border}`, animation: "ovioFadeDown 300ms ease both" }}>
-                <div ref={tabBarRef} style={{ display: "flex", gap: 2, position: "relative" }}>
+                <div ref={tabBarRef} style={{ display: "flex", gap: 4, position: "relative", height: "100%", alignItems: "center" }}>
                   <span style={{
-                    position: "absolute", bottom: 0, height: 2, borderRadius: 2,
-                    background: COLORS.accent,
+                    position: "absolute", bottom: 0, height: 1.5, borderRadius: 1,
+                    background: COLORS.text,
                     left: tabGlow.left, width: tabGlow.width,
                     transition: "left 240ms cubic-bezier(.22,1,.36,1), width 240ms cubic-bezier(.22,1,.36,1)",
                   }} />
@@ -2593,7 +2931,14 @@ export default function MacNoteTaker({
                     { id: "ai-notes", icon: <Brain size={13} />, label: "AI Notes" },
                   ].map((t) => (
                     <button key={t.id} ref={(el) => { tabRefs.current[t.id] = el; }} onClick={() => setTab(t.id)}
-                      style={{ display: "flex", alignItems: "center", gap: 5, border: "none", background: tab === t.id ? COLORS.accentSoft : "transparent", color: tab === t.id ? COLORS.accent : COLORS.textSecondary, fontSize: 12, fontWeight: 600, borderRadius: 7, padding: "6px 9px", cursor: "pointer", transition: "background 180ms ease, color 180ms ease" }}>
+                      style={{
+                        display: "flex", alignItems: "center", gap: 6, border: "none",
+                        background: "transparent",
+                        color: tab === t.id ? COLORS.text : COLORS.textTertiary,
+                        fontSize: 12.5, fontWeight: tab === t.id ? 650 : 500,
+                        borderRadius: 6, padding: "6px 9px", cursor: "pointer",
+                        transition: "color 180ms ease",
+                      }}>
                       {t.icon} {t.label}
                     </button>
                   ))}
@@ -2617,10 +2962,11 @@ export default function MacNoteTaker({
                       {notes.length > 0 && (
                         <div style={{
                           marginBottom: 14, padding: "10px 12px",
-                          background: COLORS.noteHighlight, border: `1px solid ${COLORS.noteBorder}`,
-                          borderRadius: 10, maxHeight: 220, overflowY: "auto", flexShrink: 0,
+                          background: COLORS.surfaceWell, border: `1px solid ${COLORS.borderStrong}`,
+                          borderLeft: `2px solid ${COLORS.text}`,
+                          borderRadius: "var(--ovio-radius-panel, 10px)", maxHeight: 220, overflowY: "auto", flexShrink: 0,
                         }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 600, color: "#FF9F0A", marginBottom: 8, position: "sticky", top: -10, marginTop: -10, paddingTop: 10, background: COLORS.noteHighlight }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 10.5, fontWeight: 650, letterSpacing: "0.06em", color: COLORS.textSecondary, marginBottom: 8, position: "sticky", top: -10, marginTop: -10, paddingTop: 10, background: COLORS.surfaceWell }}>
                             <PenLine size={11} /> NOTES
                           </div>
                           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -2639,16 +2985,20 @@ export default function MacNoteTaker({
                         <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
                           {transcript.map((t, i) => (
                             <div key={`t-${i}`} style={{ padding: "6px 0" }}>
-                              <div style={{ fontSize: 11, color: COLORS.textTertiary, fontVariantNumeric: "tabular-nums", marginBottom: 2 }}>{t.time}</div>
-                              <div style={{ fontSize: 13.5, color: COLORS.text, lineHeight: 1.55 }}>{t.text}</div>
+                              {recCfg.showTimestamps !== false && (
+                                <div style={{ fontSize: 11, color: COLORS.textTertiary, fontVariantNumeric: "tabular-nums", marginBottom: 2 }}>{t.time}</div>
+                              )}
+                              <div style={{ fontSize: 13.5, color: tint("transcriptText", COLORS.text), lineHeight: 1.55 }}>{t.text}</div>
                             </div>
                           ))}
                           {interim && (
                             <div style={{ padding: "6px 0" }}>
-                              <div style={{ fontSize: 11, color: COLORS.textTertiary, fontVariantNumeric: "tabular-nums", marginBottom: 2 }}>
-                                {new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-                              </div>
-                              <div style={{ fontSize: 13.5, color: COLORS.textTertiary, lineHeight: 1.55, fontStyle: "italic" }}>{interim}</div>
+                              {recCfg.showTimestamps !== false && (
+                                <div style={{ fontSize: 11, color: COLORS.textTertiary, fontVariantNumeric: "tabular-nums", marginBottom: 2 }}>
+                                  {new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                                </div>
+                              )}
+                              <div style={{ fontSize: 13.5, color: tint("transcriptText", COLORS.textSecondary), lineHeight: 1.55 }}>{interim}</div>
                             </div>
                           )}
                           <div ref={transcriptEndRef} />
@@ -2675,8 +3025,8 @@ export default function MacNoteTaker({
 
                         {notesLastUpdated && (
                           <div className="ai-notes-content" style={{ marginBottom: 14 }}>
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                              <span style={{ fontSize: 11, color: COLORS.textTertiary }}>Updated {timeSince(notesLastUpdated)}</span>
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, rowGap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                              <span style={{ fontSize: 11, color: COLORS.textTertiary, whiteSpace: "nowrap" }}>Updated {timeSince(notesLastUpdated)}</span>
                               <AiNotesToolbar aiNotes={aiNotes} onRegenerate={regenerateNotes} isGenerating={notesGenerating} providerLabel={notesProvider} />
                             </div>
                           </div>
@@ -2710,6 +3060,7 @@ export default function MacNoteTaker({
               </div>
 
               {/* AI Chat — answers from this recording or the whole library */}
+              {recCfg.showAskBar !== false && (
               <div data-tour="recorder-ask" style={{ borderTop: `1px solid ${COLORS.border}`, marginTop: "auto" }}>
                 {aiOpen && (
                   <div style={{ maxHeight: 260, overflowY: "auto", padding: "12px 16px 4px", display: "flex", flexDirection: "column", gap: 10, animation: "ovioFadeUp 260ms cubic-bezier(.22,1,.36,1) both" }}>
@@ -2728,12 +3079,12 @@ export default function MacNoteTaker({
                               onClick={() => handleAskAI(prompt)}
                               style={{
                                 border: `1px solid ${COLORS.border}`, background: COLORS.surface,
-                                color: COLORS.textSecondary, borderRadius: 999,
+                                color: COLORS.textSecondary, borderRadius: 7,
                                 padding: "5px 9px", fontSize: 11, fontFamily: FONT,
                                 cursor: "pointer", transition: "border-color 150ms ease, color 150ms ease",
                               }}
-                              onMouseEnter={(e) => { e.currentTarget.style.borderColor = COLORS.borderStrong; e.currentTarget.style.color = COLORS.text; }}
-                              onMouseLeave={(e) => { e.currentTarget.style.borderColor = COLORS.border; e.currentTarget.style.color = COLORS.textSecondary; }}
+                              onMouseEnter={(e) => { e.currentTarget.style.color = COLORS.text; }}
+                              onMouseLeave={(e) => { e.currentTarget.style.color = COLORS.textSecondary; }}
                             >
                               {prompt}
                             </button>
@@ -2744,13 +3095,11 @@ export default function MacNoteTaker({
                     {aiMessages.map((m, i) => (
                       <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: m.role === "user" ? "flex-end" : "flex-start", gap: 5 }}>
                         <div style={{
-                          maxWidth: "85%", padding: "8px 12px", borderRadius: 12,
+                          maxWidth: "85%", padding: "8px 12px", borderRadius: "var(--ovio-radius-panel, 12px)",
                           fontSize: 12.5, lineHeight: 1.5,
-                          // User bubbles use the neutral accent with inverted text;
-                          // bot bubbles sit on the surface with normal text.
-                          background: m.role === "user" ? COLORS.accent : COLORS.surface2,
+                          background: m.role === "user" ? CTA.bg : COLORS.surface2,
                           border: m.role === "user" ? "none" : `1px solid ${COLORS.border}`,
-                          color: m.role === "user" ? "#0A0F02" : COLORS.text,
+                          color: m.role === "user" ? CTA.fg : COLORS.text,
                           borderBottomRightRadius: m.role === "user" ? 4 : 12,
                           borderBottomLeftRadius: m.role === "user" ? 12 : 4,
                           whiteSpace: "pre-wrap",
@@ -2767,8 +3116,8 @@ export default function MacNoteTaker({
                                 style={{
                                   display: "inline-flex", alignItems: "center", gap: 5,
                                   border: `1px solid ${COLORS.border}`, background: "transparent",
-                                  color: COLORS.textSecondary, borderRadius: 999,
-                                  padding: "3px 8px", fontSize: 10.5, fontFamily: FONT,
+                                  color: COLORS.textSecondary, borderRadius: 5,
+                                  padding: "3px 7px", fontSize: 10.5, fontFamily: FONT,
                                   cursor: "pointer", maxWidth: 190,
                                 }}
                               >
@@ -2781,11 +3130,8 @@ export default function MacNoteTaker({
                       </div>
                     ))}
                     {aiLoading && (
-                      <div style={{ fontSize: 12, color: COLORS.textTertiary, padding: "6px 0", display: "flex", alignItems: "center", gap: 5 }}>
-                        {askScope === "library" ? `Reading ${allRecordings.length} recording${allRecordings.length === 1 ? "" : "s"}` : "Thinking"}
-                        <span style={{ letterSpacing: 1 }}>
-                          <span style={{ animation: "ovioDots 1.2s infinite" }}>.</span><span style={{ animation: "ovioDots 1.2s 0.2s infinite" }}>.</span><span style={{ animation: "ovioDots 1.2s 0.4s infinite" }}>.</span>
-                        </span>
+                      <div style={{ fontSize: 12, color: COLORS.textTertiary, padding: "6px 0" }}>
+                        {askScope === "library" ? `Reading ${allRecordings.length} recording${allRecordings.length === 1 ? "" : "s"}…` : "Generating answer…"}
                       </div>
                     )}
                     <div ref={aiEndRef} />
@@ -2805,8 +3151,8 @@ export default function MacNoteTaker({
                           type="button"
                           onClick={() => setAskScope(scope.id)}
                           style={{
-                            border: "none", borderRadius: 6, padding: "4px 8px",
-                            background: on ? COLORS.accentSoft : "transparent",
+                            border: "none", borderRadius: "var(--ovio-radius-chip, 6px)", padding: "4px 8px",
+                            background: on ? COLORS.surfaceWell : "transparent",
                             color: on ? COLORS.text : COLORS.textTertiary,
                             fontSize: 10.5, fontWeight: on ? 650 : 500, fontFamily: FONT,
                             cursor: "pointer", transition: "background 150ms ease, color 150ms ease",
@@ -2819,9 +3165,9 @@ export default function MacNoteTaker({
                   </div>
                 )}
 
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px" }}>
+                <div className="ov-rec-ask" style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px" }}>
                   <button onClick={() => setAiOpen((o) => !o)} title={aiOpen ? "Hide chat" : "Show chat"}
-                    style={{ width: 28, height: 28, borderRadius: 999, border: "none", background: COLORS.surface, color: aiOpen ? COLORS.textTertiary : COLORS.textSecondary, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 150ms ease, color 150ms ease, transform 120ms ease" }}
+                    style={{ width: 28, height: 28, borderRadius: 7, border: "none", background: COLORS.surface, color: aiOpen ? COLORS.textTertiary : COLORS.textSecondary, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 150ms ease, color 150ms ease" }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = COLORS.surface3; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = COLORS.surface; }}>
                     {aiOpen ? <X size={13} /> : <Sparkles size={13} />}
@@ -2831,15 +3177,14 @@ export default function MacNoteTaker({
                     aria-label={askScope === "library" ? "Ask across all recordings" : "Ask about this recording"}
                     style={{ flex: 1, border: "none", outline: "none", fontSize: 12.5, fontFamily: FONT, color: COLORS.text, background: "transparent", padding: "4px 0" }} />
                   <button onClick={handleAskAI} disabled={!aiInput.trim() || aiLoading}
-                    style={{ width: 28, height: 28, borderRadius: 999, border: "none", background: aiInput.trim() ? COLORS.accent : COLORS.border, color: aiInput.trim() ? "#0A0F02" : COLORS.textTertiary, cursor: aiInput.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 150ms ease, transform 120ms ease" }}
-                    onMouseEnter={(e) => { if (aiInput.trim()) e.currentTarget.style.transform = "scale(1.1)"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.transform = "scale(1)"; }}>
+                    style={{ width: 28, height: 28, borderRadius: "var(--ovio-radius-chip, 7px)", border: "none", background: aiInput.trim() ? CTA.bg : COLORS.border, color: aiInput.trim() ? CTA.fg : COLORS.textTertiary, cursor: aiInput.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "background 150ms ease" }}>
                     <Send size={12} />
                   </button>
                 </div>
               </div>
+              )}
             </div>
-          </>
+          </div>
         )}
       </div>
 
@@ -2858,7 +3203,7 @@ export default function MacNoteTaker({
           position: "fixed", bottom: 28, left: "50%", transform: "translateX(-50%)",
           zIndex: 400, display: "flex", alignItems: "center", gap: 8,
           background: COLORS.text, color: COLORS.windowBg, fontSize: 12.5, fontWeight: 500,
-          borderRadius: 999, padding: "9px 16px", boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
+          borderRadius: 10, padding: "9px 14px", boxShadow: "0 6px 18px rgba(0,0,0,0.16)",
           pointerEvents: "none", animation: "ovioToastIn 260ms cubic-bezier(.22,1,.36,1) both, ovioFadeOut 200ms ease 2200ms both",
         }}>
           <Check size={13} style={{ flexShrink: 0 }} />
@@ -2884,6 +3229,16 @@ export default function MacNoteTaker({
           }}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        message={confirmState?.message || ""}
+        confirmLabel="Delete"
+        danger
+        onConfirm={() => confirmState?.onConfirm?.()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

@@ -3,8 +3,8 @@ import { localLlmChat } from "./localLlm";
 import { openrouterChatWithRetry } from "./openrouterCore";
 
 const CLOUD_CHARS = 240_000;
-const LOCAL_CHARS = 20_000;
-const FINAL_MAX_TOKENS = 8_000;
+const LOCAL_CHARS = 44_000;
+const FINAL_MAX_TOKENS = 8_192;
 
 export async function completeWithFallback(openrouterKeys, messages, opts = {}) {
   if (opts.aiProvider === "localOnly") return localLlmChat(opts.localLlmModel, messages, opts);
@@ -24,7 +24,12 @@ function chunks(text, maxChars) {
   return out;
 }
 async function run(keys, messages, options = {}) {
-  return completeWithFallback(keys.openrouterKeys || [], messages, { aiProvider: keys.aiProvider || "cloud", localLlmModel: keys.localLlmModel || "qwen2.5-3b", ...options });
+  return completeWithFallback(keys.openrouterKeys || [], messages, {
+    aiProvider: keys.aiProvider || "cloud",
+    localLlmModel: keys.localLlmModel || "qwen3-8b",
+    openrouterModel: keys.openrouterModel || "auto",
+    ...options,
+  });
 }
 async function summarizeLong(keys, source, system, onProgress) {
   const parts = chunks(source, keys.aiProvider === "localOnly" ? LOCAL_CHARS : CLOUD_CHARS);
@@ -43,7 +48,22 @@ async function summarizeLong(keys, source, system, onProgress) {
   onProgress({ stage: "done", part: parts.length, totalParts: parts.length, percent: 100 }); return result;
 }
 
-export async function generateNotes(keys, transcriptLines, onProgress = () => {}) { return summarizeLong(keys, textFromLines(transcriptLines), buildNotesSystem(keys.aiBehavior), onProgress); }
+export async function generateNotes(keys, transcriptLines, onProgress = () => {}, userNotes = "") {
+  const transcript = textFromLines(transcriptLines);
+  const typed = String(userNotes || "").trim();
+  // Always fold in the user's own written notes alongside the transcript —
+  // even if the transcript is short or empty.
+  let source = transcript;
+  if (typed && transcript) {
+    source =
+      `USER'S WRITTEN NOTES (first-hand notes typed by the user — you MUST cover every point from here accurately inside Overview, Key Takeaways, and Detailed Notes):\n${typed}\n\n` +
+      `SPOKEN TRANSCRIPT:\n${transcript}`;
+  } else if (typed) {
+    source =
+      `USER'S WRITTEN NOTES (cover every point thoroughly in Overview, Key Takeaways, and Detailed Notes):\n${typed}`;
+  }
+  return summarizeLong(keys, source, buildNotesSystem(keys.aiBehavior), onProgress);
+}
 export async function generateFolderNotes(keys, sources, onProgress = () => {}) {
   const source = (sources || []).map((recording, index) => `RECORDING ${index + 1}: ${recording.label || "Untitled"}\n${textFromLines(recording.transcript)}\n${recording.aiNotes || ""}`).join("\n\n==========\n\n");
   return summarizeLong(keys, source, buildNotesSystem(keys.aiBehavior), onProgress);

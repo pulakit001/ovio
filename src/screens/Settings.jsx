@@ -1,13 +1,35 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import {
-  X, Plus, Trash2, Check,
-  Download, Upload, Server, ScrollText, Sun, Moon,
-} from "lucide-react";
+  IconClose as X,
+  IconPlus as Plus,
+  IconTrash as Trash2,
+  IconCheck as Check,
+  IconDownload as Download,
+  IconUpload as Upload,
+  IconStorage as Server,
+  IconDoc as ScrollText,
+  IconMic as Mic,
+  IconCommand as Sparkles,
+  IconPalette as Palette,
+  IconStorage as HardDrive,
+  IconShield as Shield,
+  IconHome as Home,
+  IconMessage as MessageSquare,
+  IconTune as SlidersHorizontal,
+  IconChecklist as ListChecks,
+  IconBook as BookOpen,
+  IconGrid as LayoutGrid,
+} from "../ui/icons";
 import { verifyOpenRouterKey } from "../services/verifyKeys";
-import { FONT, COLORS, RADIUS, TYPE } from "../ui/theme";
-import { PageHeader } from "../ui/kit";
+import { OPENROUTER_MODEL_OPTIONS } from "../services/openrouterCore";
+import { FONT, COLORS, CTA, RADIUS, TYPE, themeSwitchFx } from "../ui/theme";
+import { ConfirmModal, PageHeader } from "../ui/kit";
+import { ThemeGrid } from "../ui/themePicker";
 import { useSettings } from "../context/SettingsContext";
+import { STT_LANGUAGES, STT_MODELS, normalizeCustomization, normalizeTranscription } from "../ui/customization";
+import Customize from "./Customize";
+import AIConfigure from "./AIConfigure";
 
 function genId() {
   return Math.random().toString(36).slice(2, 10);
@@ -31,23 +53,72 @@ const SETTINGS_CSS = `
   from { opacity: 1; }
   to { opacity: 0; }
 }
+.ovio-settings-rail-item {
+  appearance: none; width: 100%; display: flex; align-items: center; gap: 8px;
+  border: none; border-radius: 6px; padding: 7px 9px; background: transparent;
+  font-family: inherit; font-size: 12.5px; font-weight: 500; text-align: left;
+  cursor: pointer; transition: background 150ms ease, color 150ms ease;
+}
+.ovio-settings-rail-item:hover { background: var(--ovio-surface2); }
+@media (max-width: 760px) {
+  .ovio-settings-rail {
+    width: 100% !important; flex-direction: row !important; overflow-x: auto;
+    padding: 10px 12px !important; border-right: none !important;
+    border-bottom: 1px solid var(--ovio-border);
+  }
+  .ovio-settings-body { flex-direction: column !important; }
+}
 `;
 
 // ----- Grouped-list primitives (macOS System Settings language) ----------
 // A section = one quiet small-caps label + ONE flat surface containing rows
 // separated by hairlines. No card-per-control, no borders around borders.
-function Group({ label, children }) {
+// Order is the page's reading order: the everyday settings first, the AI
+// tuning next, and the look-and-feel customization last.
+const RAIL = [
+  {
+    label: "Settings",
+    items: [
+      { id: "transcription", label: "Transcription", icon: Mic },
+      { id: "notes", label: "AI notes", icon: Sparkles },
+      { id: "appearance", label: "Appearance", icon: Palette },
+      { id: "data", label: "Data", icon: HardDrive },
+      { id: "privacy", label: "Privacy & legal", icon: Shield },
+    ],
+  },
+  {
+    label: "AI Configure",
+    items: [
+      { id: "ai-skills", label: "Skills", icon: Sparkles },
+      { id: "ai-instructions", label: "Instructions", icon: MessageSquare },
+      { id: "ai-voice", label: "Depth & voice", icon: SlidersHorizontal },
+      { id: "ai-filters", label: "Include & skip", icon: ListChecks },
+      { id: "ai-prompt", label: "Prompt", icon: BookOpen },
+    ],
+  },
+  {
+    label: "Customize",
+    items: [
+      { id: "customize-shell", label: "Shell & style", icon: LayoutGrid },
+      { id: "customize-home", label: "Home screen", icon: Home },
+      { id: "customize-record", label: "Record screen", icon: Mic },
+      { id: "customize-theme", label: "Theme", icon: Palette },
+    ],
+  },
+];
+function Group({ id, label, children, hidden }) {
   return (
-    <div style={{ marginBottom: 30 }}>
+    <div id={id ? `settings-${id}` : undefined} data-settings-section={id} style={{ display: hidden ? "none" : undefined, marginBottom: 30 }}>
       {label && (
         <div style={{
           fontSize: TYPE.eyebrow, fontWeight: 600, letterSpacing: "0.14em",
-          textTransform: "uppercase", color: COLORS.textTertiary, margin: "0 0 12px 2px",
+          textTransform: "uppercase", color: COLORS.textTertiary, margin: "0 0 10px 2px",
         }}>{label}</div>
       )}
       <div style={{
         border: `1px solid ${COLORS.border}`, borderRadius: RADIUS.panel,
-        background: COLORS.surface, overflow: "hidden",
+        backgroundColor: COLORS.surface, backgroundImage: COLORS.cardSheen,
+        boxShadow: COLORS.cardShadow, overflow: "hidden",
       }}>
         {children}
       </div>
@@ -71,7 +142,7 @@ function Row({ title, sub, children, onClick, last, stack }) {
       onMouseEnter={(e) => { if (onClick) e.currentTarget.style.background = COLORS.surface2; }}
       onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
     >
-      <div style={{ flex: stack ? 1 : "0 0 auto", minWidth: 0, width: stack ? "100%" : undefined }}>
+      <div style={{ flex: 1, minWidth: 0, width: stack ? "100%" : undefined }}>
         <div style={{ fontSize: 14, fontWeight: 500, color: COLORS.text }}>{title}</div>
         {sub && <div style={{ fontSize: 12, color: COLORS.textTertiary, marginTop: 3, lineHeight: 1.55 }}>{sub}</div>}
         {stack && children}
@@ -115,6 +186,14 @@ function Seg({ options, value, onChange, small }) {
 // 1.2 GB — same units the download popup reports.
 const fmtGb = (bytes) => (bytes ? `${(bytes / 1073741824).toFixed(1)} GB` : "");
 
+// Plain-language meaning of the accuracy slider, so it is not a bare number.
+function accuracyNote(value) {
+  if (value < 25) return "Short decode windows. Lowest CPU, fastest partials, best for long recordings on battery.";
+  if (value < 50) return "Lean windows. Lighter compute with good live feedback.";
+  if (value < 80) return "Balanced: more context per decode and still streams comfortably.";
+  return "Long windows, most context per decode. Best wording, heaviest compute.";
+}
+
 // Quiet text-link used for inline actions inside rows (Install engine,
 // Download model…).
 function TextAction({ onClick, children, danger }) {
@@ -123,7 +202,7 @@ function TextAction({ onClick, children, danger }) {
       onClick={onClick}
       style={{
         fontSize: 11.5, fontWeight: 600, cursor: "pointer",
-        color: danger ? COLORS.red : COLORS.textSecondary,
+        color: danger ? COLORS.red : COLORS.textSecondary, whiteSpace: "nowrap",
       }}
     >
       {children}
@@ -164,13 +243,9 @@ function KeyRow({ entry, provider, onUpdate, onRemove, onToggle, last }) {
   };
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderBottom: last ? "none" : `1px solid ${COLORS.border}` }}>
-      <button onClick={() => onToggle(entry.id)} title="Toggle active"
-        style={{
-          width: 30, height: 18, borderRadius: 9, border: "none",
-          background: entry.active ? COLORS.text : COLORS.borderStrong,
-          cursor: "pointer", position: "relative", flexShrink: 0, transition: "background 150ms ease",
-        }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 18px", borderBottom: last ? "none" : `1px solid ${COLORS.border}` }}>
+      <button onClick={() => onToggle(entry.id)} title="Toggle active" role="switch" aria-checked={entry.active} aria-pressed={entry.active}
+        style={{ position: "relative", width: 30, height: 18, borderRadius: 9, border: "none", flexShrink: 0, cursor: "pointer", background: entry.active ? COLORS.text : COLORS.borderStrong, transition: "background 150ms ease" }}>
         <div style={{
           position: "absolute", top: 2, width: 14, height: 14, borderRadius: 999, background: "#fff",
           left: entry.active ? 14 : 2, transition: "left 150ms ease",
@@ -207,17 +282,23 @@ function KeyRow({ entry, provider, onUpdate, onRemove, onToggle, last }) {
   );
 }
 
-// The four note sections embedded into every AI note (toggled in
-// Settings → AI Behavior). Each maps to a required "##" section in the prompt.
-const NOTE_SECTIONS = [
-  { id: "overview", label: "Overview", desc: "Big picture in a few sentences" },
-  { id: "keyPoints", label: "Key Points", desc: "Crisp takeaways, bulleted" },
-  { id: "detailedSummary", label: "Detailed Summary", desc: "Full theme-by-theme notes" },
-  { id: "followUps", label: "Follow-ups", desc: "Actions, owners, open threads" },
-];
-
-export default function Settings({ onNavigate, mode, setMode, localSttModel, setLocalSttModel, aiProvider, setAiProvider, localLlmModel, setLocalLlmModel, setFullyLocal, onExport, onImport, onClearAll, onKeysChanged, onReplayTour }) {
+export default function Settings({ onNavigate, projects = [], section: controlledSection, onSectionChange, mode, setMode, localSttModel, setLocalSttModel, aiProvider, setAiProvider, localLlmModel, setLocalLlmModel, openrouterModel, setOpenrouterModel, setFullyLocal, onExport, onImport, onClearAll, onKeysChanged, onReplayTour }) {
   const { settings: ctxSettings, update: updateSettings } = useSettings();
+  const activeCloudModel = openrouterModel ?? ctxSettings?.openrouterModel ?? "auto";
+  const isPresetCloudModel = OPENROUTER_MODEL_OPTIONS.some((o) => o.id === activeCloudModel);
+  const [customModelDraft, setCustomModelDraft] = useState(isPresetCloudModel ? "" : activeCloudModel);
+  useEffect(() => {
+    const known = OPENROUTER_MODEL_OPTIONS.some((o) => o.id === activeCloudModel);
+    if (!known && activeCloudModel) setCustomModelDraft(activeCloudModel);
+  }, [activeCloudModel]);
+  const saveCloudModel = async (nextId) => {
+    const clean = (nextId || "auto").trim() || "auto";
+    setOpenrouterModel?.(clean);
+    try {
+      await updateSettings({ openrouterModel: clean });
+      onKeysChanged?.();
+    } catch {}
+  };
   const [openrouterKeys, setOpenrouterKeys] = useState([]);
   const [loadingKeys, setLoadingKeys] = useState(true);
   const [showAddOr, setShowAddOr] = useState(false);
@@ -230,26 +311,43 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
   // ---- New settings-tab state (all persisted through the settings backend) ----
   // UI animations level: "full" | "reduced" | "off"
   const [animLevel, setAnimLevel] = useState(ctxSettings?.animations || "full");
-  // AI behavior (custom instructions / note sections / depth).
-  const [behavior, setBehavior] = useState(ctxSettings?.aiBehavior || {});
-  const [behaviorSaved, setBehaviorSaved] = useState(false);
+  // The selected rail item lives in App so leaving Settings for the Recorder
+  // and coming back lands on the same tab instead of resetting to the top.
+  const [localSection, setLocalSection] = useState("transcription");
+  const section = controlledSection || localSection;
+  const setSection = onSectionChange || setLocalSection;
+  const scrollRef = useRef(null);
+  // Two-press reset for the whole Customize model.
+  const [resetCustomize, setResetCustomize] = useState(false);
+  // Transcription: accuracy slider + per-model pinned language.
+  const [transcription, setTranscription] = useState(() => normalizeTranscription(ctxSettings?.transcription));
+  useEffect(() => {
+    setTranscription(normalizeTranscription(ctxSettings?.transcription));
+  }, [ctxSettings?.transcription]);
+  const resetCustomization = async () => {
+    if (!resetCustomize) {
+      setResetCustomize(true);
+      setTimeout(() => setResetCustomize(false), 4000);
+      return;
+    }
+    setResetCustomize(false);
+    try {
+      await updateSettings({ customization: normalizeCustomization({}) });
+      onKeysChanged?.();
+    } catch {}
+  };
+
+  const saveTranscription = async (next) => {
+    const clean = normalizeTranscription(next);
+    setTranscription(clean);
+    try { await updateSettings({ transcription: clean }); } catch {}
+  };
   // Legal (Terms & Conditions) modal.
   const [legalOpen, setLegalOpen] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   // Anonymous launch ping (Privacy).
   const [usageStats, setUsageStats] = useState(ctxSettings?.usageStats !== false);
   useEffect(() => { setUsageStats(ctxSettings?.usageStats !== false); }, [ctxSettings?.usageStats]);
-
-  const saveBehavior = async (next) => {
-    setBehavior(next);
-    try {
-      await updateSettings({ aiBehavior: next });
-      setBehaviorSaved(true);
-      setTimeout(() => setBehaviorSaved(false), 1500);
-      onKeysChanged?.();
-    } catch {
-      /* surfaced by the save button state */
-    }
-  };
 
   const saveUsageStats = async (on) => {
     setUsageStats(on);
@@ -270,8 +368,9 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
   // whole app on the next render (live COLORS object).
   const [themeMode, setThemeMode] = useState(ctxSettings?.theme || "light");
   useEffect(() => { setThemeMode(ctxSettings?.theme || "light"); }, [ctxSettings?.theme]);
-  const saveTheme = async (mode) => {
+  const saveTheme = async (mode, event) => {
     setThemeMode(mode);
+    themeSwitchFx(mode, event);
     try {
       await updateSettings({ theme: mode });
       onKeysChanged?.();
@@ -316,15 +415,23 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
     const off = window.electronAPI.parakeetAPI.onStatus((st) => setParakeetStatus(st));
     return off;
   }, []);
+  // Hindi pack: Qwen3-ASR + NLLB translation model.
+  const startHindiPackSetup = () => {
+    const api = window.electronAPI?.parakeetAPI;
+    if (!api?.setupHindiPack) return;
+    api.setupHindiPack()
+      .then(refreshModelStatus)
+      .catch(refreshModelStatus);
+  };
   // One press for the whole install: the engine and the model file are two
   // separate downloads, and asking for them in sequence made people press
   // "download" twice before Parakeet was usable.
-  const startParakeetSetup = () => {
+  const startParakeetSetup = (modelId = "parakeet") => {
     const api = window.electronAPI?.parakeetAPI;
     if (!api) return;
     const run = api.setup
-      ? api.setup()
-      : Promise.allSettled([api.installEngine?.(), api.downloadWeights?.()]);
+      ? api.setup(modelId)
+      : Promise.allSettled([api.installEngine?.(), api.downloadWeights?.(modelId)]);
     run.then(refreshModelStatus).catch(refreshModelStatus);
   };
 
@@ -336,7 +443,8 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
         mode: mode ?? "local",
         localSttModel: localSttModel ?? "parakeet",
         aiProvider: aiProvider ?? "cloud",
-        localLlmModel: localLlmModel ?? "qwen2.5-3b",
+        localLlmModel: localLlmModel ?? "qwen3-8b",
+        openrouterModel: activeCloudModel,
       });
       if (!res || res.ok === false) throw new Error(res?.error || "Failed to save settings");
       setSaveError("");
@@ -400,24 +508,106 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
     onKeysChanged?.();
   };
 
-  // Agent skill sections removed — the AI now outputs one in-depth summary.
+  // Every section is reached from the rail. Standard sections share one
+  // scrolling column; Customize and AI Configure render their own screens
+  // with the chosen sub-section, so there is only one Settings surface.
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTo({ top: 0 });
+  }, [section]);
+
+  const isCustomize = section.startsWith("customize-");
+  const isAi = section.startsWith("ai-");
+  const customizeSection = section.slice("customize-".length);
+  const aiSection = section.slice("ai-".length);
 
   return (
     <div data-tour="settings" style={{
-      flex: 1, overflowY: "auto", background: COLORS.windowBg, fontFamily: FONT,
+      flex: 1, display: "flex", gap: 16, overflow: "hidden", background: "transparent", fontFamily: FONT,
+      padding: "18px 22px 20px", minWidth: 0,
     }}>
       <style>{SETTINGS_CSS}</style>
 
+      {/* Settings sidebar — one rail item per section, scroll-linked.
+          Customize is a full two-sidebar live editor, so it hides this rail. */}
+      {!isCustomize && (
+      <aside
+        className="ovio-settings-rail"
+        style={{
+          width: 224, minWidth: 224, padding: "12px 10px 16px", boxSizing: "border-box",
+          border: `1px solid ${COLORS.border}`, borderRadius: RADIUS.panel,
+          backgroundColor: COLORS.surface, backgroundImage: COLORS.cardSheen,
+          boxShadow: COLORS.cardShadow,
+          display: "flex", flexDirection: "column", gap: 2, overflowY: "auto", flexShrink: 0,
+          animation: "ovioSettingsIn 320ms cubic-bezier(.16,1,.3,1) both",
+        }}
+      >
+        {RAIL.map((group) => (
+          <div key={group.label}>
+            <div style={{
+              fontSize: 10, fontWeight: 650, letterSpacing: "0.11em",
+              textTransform: "uppercase",
+              color: COLORS.textTertiary,
+              padding: "0 9px", margin: "12px 0 5px",
+            }}>{group.label}</div>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="ovio-settings-rail-item"
+                  onClick={() => setSection(item.id)}
+                  aria-current={active}
+                  style={{
+                    position: "relative",
+                    borderRadius: "var(--ovio-radius-chip, 8px)",
+                    background: active ? COLORS.navActiveBg : "transparent",
+                    color: active ? COLORS.text : COLORS.textSecondary,
+                    fontWeight: active ? 620 : 500,
+                  }}
+                >
+                  <Icon size={14} color={active ? COLORS.text : COLORS.textTertiary} />
+                  {item.label}
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        position: "absolute", left: 0, top: "50%", transform: "translateY(-50%)",
+                        width: 2.5, height: 14, borderRadius: 1, background: COLORS.text,
+                      }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </aside>
+      )}
+
+      {isCustomize ? (
+        <Customize
+          embedded
+          projects={projects}
+          section={customizeSection}
+          onSectionChange={(id) => setSection(`customize-${id}`)}
+          onBack={() => setSection("appearance")}
+        />
+      ) : isAi ? (
+        <AIConfigure embedded section={aiSection} />
+      ) : (
+      <div ref={scrollRef} style={{ flex: 1, overflowY: "auto", minWidth: 0 }}>
       {/* Single centered column of grouped rows */}
       <div style={{
-        width: 680, maxWidth: "92%", margin: "0 auto",
-        padding: "40px 0 88px",
+        width: 680, maxWidth: "94%", margin: "0 auto",
+        padding: "4px 0 72px",
         animation: "ovioSettingsIn 520ms cubic-bezier(.16,1,.3,1) both",
       }} key="settings-page">
         <PageHeader breadcrumb={["Workspaces", "Settings"]} title="Settings" />
 
         {/* ===== 1 · Transcription ===== */}
-        <Group label="Transcription">
+        <Group id="transcription" hidden={section !== "transcription"} label="Transcription">
           {/* Transcription is on-device only by design — there is no cloud STT
               toggle to configure. AI Notes (below) is the cloud-capable part. */}
           {window.electronAPI && (
@@ -428,9 +618,12 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
                   const engineReady = pk?.engine?.state === "ready";
                   const engineInstalling = pk?.engine?.state === "installing";
                   const engineError = pk?.engine?.state === "error";
-                  const downloaded = pk?.weights?.downloaded;
-                  const downloading = pk?.weights?.downloading;
-                  const progress = Math.round((pk?.weights?.progress || 0) * 100);
+                  // Per-model status (the top-level `weights` only describes
+                  // whichever model the sidecar is currently serving).
+                  const parakeetEntry = (pk?.models || []).find((m) => m.id === "parakeet") || null;
+                  const downloaded = parakeetEntry ? parakeetEntry.downloaded : pk?.weights?.downloaded;
+                  const downloading = parakeetEntry ? parakeetEntry.downloading : pk?.weights?.downloading;
+                  const progress = Math.round(((parakeetEntry ? parakeetEntry.progress : pk?.weights?.progress) || 0) * 100);
                   const pkSelected = localSttModel === "parakeet";
                   const modelRow = (sel, title, desc, statusColor, statusText, onClick, extra) => (
                     <div
@@ -462,14 +655,14 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
                         pkSelected,
                         "Parakeet-TDT v3",
                         downloading
-                          ? `Streaming model · ${fmtGb(pk?.weights?.received) || "0.0 GB"} of ${fmtGb(pk?.weights?.total) || pk?.sizeLabel || "~2.5 GB"}`
-                          : "Streams live · ~2.5 GB",
+                          ? `25 European languages · ${fmtGb(parakeetEntry?.received) || "0.0 GB"} of ${fmtGb(parakeetEntry?.total) || "~2.5 GB"}`
+                          : "25 European languages · best for English",
                         downloading || engineInstalling ? COLORS.textSecondary : engineError ? COLORS.red : COLORS.textTertiary,
                         engineError ? "Engine error"
                           : downloading ? `Downloading… ${progress}%`
                           : engineInstalling ? "Installing engine… 5–15 min"
                           : !engineReady ? "Engine not installed"
-                          : downloaded ? (pk?.server?.running ? "Ready · streaming" : "Ready")
+                          : downloaded ? (pk?.server?.running && pk?.active === "parakeet" ? "Ready · streaming" : "Ready")
                           : `Not downloaded · ${pk?.sizeLabel || "~2.5 GB"}`,
                         () => setLocalSttModel("parakeet"),
                         null,
@@ -484,9 +677,87 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
                       )}
                       {downloading && (
                         <div style={{ height: 3, borderRadius: 2, background: COLORS.border, overflow: "hidden" }}>
-                          <div style={{ height: "100%", width: `${progress}%`, background: COLORS.accent }} />
+                          <div style={{ height: "100%", width: `${progress}%`, background: COLORS.text }} />
                         </div>
                       )}
+                      {(() => {
+                        const nem = (pk?.models || []).find((m) => m.id === "nemotron");
+                        if (!nem) return null;
+                        const nemSel = localSttModel === "nemotron";
+                        const nemPct = Math.round((nem.progress || 0) * 100);
+                        return (
+                          <>
+                            {modelRow(
+                              nemSel,
+                              "Nemotron 3.5 ASR",
+                              nem.downloading
+                                ? `${nem.languageLabel} · ${fmtGb(nem.received) || "0.0 GB"} of ${fmtGb(nem.total) || nem.sizeLabel}`
+                                : `${nem.languageLabel} · ${nem.sizeLabel}`,
+                              nem.downloading || engineInstalling ? COLORS.textSecondary : engineError ? COLORS.red : COLORS.textTertiary,
+                              engineError ? "Engine error"
+                                : nem.downloading ? `Downloading… ${nemPct}%`
+                                : engineInstalling ? "Installing engine… 5–15 min"
+                                : !engineReady ? "Engine not installed"
+                                : nem.downloaded ? (pk?.server?.running && pk?.active === "nemotron" ? "Ready · streaming" : "Ready")
+                                : "Not downloaded",
+                              () => setLocalSttModel("nemotron"),
+                              null,
+                            )}
+                            {nemSel && !(engineReady && nem.downloaded) && !nem.downloading && !engineInstalling && (
+                              <div style={{ fontSize: 11, color: COLORS.textSecondary, padding: "0 2px" }}>
+                                <TextAction onClick={() => startParakeetSetup("nemotron")}>
+                                  {engineError ? "Try again" : engineReady ? `Download ${nem.sizeLabel}` : "Set up Nemotron"}
+                                </TextAction>
+                                <span style={{ color: COLORS.textTertiary }}> · one-time, engine + model</span>
+                              </div>
+                            )}
+                            {nem.downloading && (
+                              <div style={{ height: 3, borderRadius: 2, background: COLORS.border, overflow: "hidden" }}>
+                                <div style={{ height: "100%", width: `${nemPct}%`, background: COLORS.text }} />
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+                      {["qwen3"].map((routeId) => {
+                        const entry = (pk?.models || []).find((m) => m.id === routeId);
+                        if (!entry) return null;
+                        const selected = localSttModel === routeId;
+                        const pct = Math.round((entry.progress || 0) * 100);
+                        const desc = "Hindi, Hinglish and 30 languages · works on Mac, Windows and Linux";
+                        const status = engineError ? "Engine error"
+                          : entry.downloading ? `Downloading… ${pct}%`
+                          : engineInstalling ? "Installing engine…"
+                          : !engineReady ? "Engine not installed"
+                          : entry.downloaded ? (pk?.server?.running && pk?.active === routeId ? "Ready · streaming" : "Ready")
+                          : `Not downloaded · ${entry.sizeLabel}`;
+                        return (
+                          <div key={routeId} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                            {modelRow(
+                              selected,
+                              entry.title,
+                              desc,
+                              entry.downloading || engineInstalling ? COLORS.textSecondary : engineError ? COLORS.red : COLORS.textTertiary,
+                              status,
+                              () => setLocalSttModel(routeId),
+                              null,
+                            )}
+                            {selected && !(engineReady && entry.downloaded) && !entry.downloading && !engineInstalling && (
+                              <div style={{ fontSize: 11, color: COLORS.textSecondary, padding: "0 2px" }}>
+                                <TextAction onClick={() => startParakeetSetup(routeId)}>
+                                  {engineError ? "Try again" : engineReady ? `Download ${entry.sizeLabel}` : "Set up"}
+                                </TextAction>
+                                <span style={{ color: COLORS.textTertiary }}> · one-time</span>
+                              </div>
+                            )}
+                            {entry.downloading && (
+                              <div style={{ height: 3, borderRadius: 2, background: COLORS.border, overflow: "hidden" }}>
+                                <div style={{ height: "100%", width: `${pct}%`, background: COLORS.text }} />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </>
                   );
                 })()}
@@ -495,32 +766,205 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
           )}
         </Group>
 
+        <Group id="accuracy" hidden={section !== "transcription"} label="Accuracy & language" sub="Trade compute for precision, and pin the language the engine and notes should use for each model.">
+          <Row title="Accuracy vs speed" sub={accuracyNote(transcription.accuracy)} stack>
+            <div style={{ width: "100%", marginTop: 6 }}>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={transcription.accuracy}
+                onChange={(e) => setTranscription({ ...transcription, accuracy: Number(e.target.value) })}
+                onPointerUp={() => saveTranscription(transcription)}
+                onKeyUp={() => saveTranscription(transcription)}
+                aria-label="Transcription accuracy"
+                style={{ width: "100%", accentColor: COLORS.text, cursor: "pointer" }}
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: COLORS.textTertiary, marginTop: 5 }}>
+                <span>Fastest</span>
+                <span style={{ fontVariantNumeric: "tabular-nums", color: COLORS.textSecondary }}>{transcription.accuracy}%</span>
+                <span>Most accurate</span>
+              </div>
+            </div>
+          </Row>
+          <Row
+            title="Transcript language"
+            sub={transcription.englishOutput
+              ? "Everything you say is written in English, whichever language you speak. Hindi uses the offline translator when the Hindi pack is installed."
+              : "The transcript keeps the language you actually spoke."}
+          >
+            <Seg
+              value={transcription.englishOutput ? "english" : "source"}
+              onChange={(value) => saveTranscription({ ...transcription, englishOutput: value === "english" })}
+              options={[{ value: "english", label: "English" }, { value: "source", label: "Original" }]}
+            />
+          </Row>
+          {STT_MODELS.map((model, index) => {
+            const value = transcription.languageByModel[model.id] || "auto";
+            return (
+              <Row
+                key={model.id}
+                title={`${model.label} language`}
+                sub={value === "auto"
+                  ? "Detects the spoken language itself and follows you when you switch mid-recording."
+                                      : model.id === "parakeet"
+                      ? `Notes are written in ${value}. Parakeet always auto-detects the audio.`
+                      : `Engine and notes pinned to ${value}. Pick Auto detect to follow language changes.`}
+                last={index === STT_MODELS.length - 1}
+                stack
+              >
+                <select
+                  value={value}
+                  onChange={(e) => saveTranscription({
+                    ...transcription,
+                    languageByModel: { ...transcription.languageByModel, [model.id]: e.target.value },
+                  })}
+                  aria-label={`${model.label} language`}
+                  style={{
+                    marginTop: 6, width: "100%", maxWidth: 320, height: 32,
+                    border: `1px solid ${COLORS.borderStrong}`, borderRadius: 7,
+                    background: COLORS.surface2, color: COLORS.text,
+                    fontSize: 12, fontFamily: FONT, outline: "none",
+                    padding: "0 9px", cursor: "pointer",
+                  }}
+                >
+                  <option value="auto">Auto detect</option>
+                  {STT_LANGUAGES[model.id].map((language) => (
+                    <option key={language} value={language}>{language}</option>
+                  ))}
+                </select>
+              </Row>
+            );
+          })}
+        </Group>
+
+        {/* Hindi pack: the smallest set that makes Hindi work offline on every OS. */}
+        <Group id="hindi-pack" hidden={section !== "transcription"} label="Hindi & translation">
+          {(() => {
+            const pack = parakeetStatus?.hindiPack;
+            const ready = !!pack?.ready;
+            const downloading = !!pack?.downloading;
+            const pct = Math.round((pack?.progress || 0) * 100);
+            return (
+              <Row
+                title="Hindi pack"
+                sub={`Qwen3-ASR transcription and NLLB offline Hindi <-> English translation. ${pack?.sizeLabel || "~1.5 GB"}, one download, works on Mac, Windows and Linux.`}
+                stack={downloading}
+              >
+                {downloading ? (
+                  <div style={{ width: "100%", marginTop: 8 }}>
+                    <div style={{ height: 4, borderRadius: 2, background: COLORS.border, overflow: "hidden" }}>
+                      <div style={{ height: "100%", width: `${pct}%`, background: COLORS.text }} />
+                    </div>
+                    <div style={{ fontSize: 10.5, color: COLORS.textTertiary, marginTop: 5 }}>Downloading… {pct}%</div>
+                  </div>
+                ) : ready ? (
+                  <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.textTertiary }}>Ready</span>
+                ) : (
+                  <button
+                    onClick={() => { if (window.electronAPI?.parakeetAPI?.setupHindiPack) startHindiPackSetup(); }}
+                    style={{ border: `1px solid ${COLORS.borderStrong}`, background: COLORS.surface, color: COLORS.text, fontSize: 11, fontWeight: 600, borderRadius: 7, padding: "5px 12px", cursor: "pointer", fontFamily: FONT, flexShrink: 0 }}
+                  >
+                    Download Hindi pack
+                  </button>
+                )}
+              </Row>
+            );
+          })()}
+        </Group>
+
         {/* ===== 2 · AI notes ===== */}
-        <Group label="AI Notes">
-          <Row title="Provider" sub={aiProvider === "cloud" ? "Cloud notes with your OpenRouter API key" : "Runs entirely inside Ovio — no service or API key needed"}>
+        <Group id="ai-notes" hidden={section !== "notes"} label="AI Notes">
+          <Row title="Provider" sub={aiProvider === "cloud" ? "Cloud notes with your OpenRouter API key" : "Runs entirely inside Ovio, with no service or API key"}>
             <Seg value={aiProvider} onChange={setAiProvider} options={[{ value: "cloud", label: "Cloud" }, { value: "localOnly", label: "On this device" }]} />
           </Row>
+          {aiProvider === "cloud" && (
+            <Row
+              title="Cloud model"
+              sub="Auto uses the strongest free model chain (Nemotron 3 Ultra 550B → GLM 5.3 → Gemma 4 31B), or pick a flagship model directly."
+              stack
+              last
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%", marginTop: 6 }}>
+                <select
+                  value={isPresetCloudModel ? activeCloudModel : "custom"}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "custom") {
+                      saveCloudModel(customModelDraft || "anthropic/claude-sonnet-5");
+                    } else {
+                      saveCloudModel(val);
+                    }
+                  }}
+                  aria-label="OpenRouter cloud model"
+                  style={{
+                    width: "100%", height: 34,
+                    border: `1px solid ${COLORS.borderStrong}`, borderRadius: "var(--ovio-radius-chip, 7px)",
+                    background: COLORS.surface2, color: COLORS.text,
+                    fontSize: 12.5, fontFamily: FONT, outline: "none",
+                    padding: "0 10px", cursor: "pointer",
+                  }}
+                >
+                  {OPENROUTER_MODEL_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}{opt.hint ? ` — ${opt.hint}` : ""}
+                    </option>
+                  ))}
+                  <option value="custom">Custom OpenRouter model ID…</option>
+                </select>
+                {!isPresetCloudModel && (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input
+                      value={customModelDraft}
+                      onChange={(e) => setCustomModelDraft(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter" && customModelDraft.trim()) saveCloudModel(customModelDraft.trim()); }}
+                      placeholder="provider/model-id"
+                      aria-label="Custom OpenRouter model ID"
+                      style={{
+                        flex: 1, height: 32, border: `1px solid ${COLORS.borderStrong}`,
+                        borderRadius: "var(--ovio-radius-chip, 7px)", background: COLORS.surface2,
+                        color: COLORS.text, fontSize: 12, fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                        padding: "0 10px", outline: "none",
+                      }}
+                    />
+                    <button
+                      onClick={() => customModelDraft.trim() && saveCloudModel(customModelDraft.trim())}
+                      style={{
+                        border: `1px solid ${COLORS.borderStrong}`, background: COLORS.surface,
+                        color: COLORS.text, fontSize: 11.5, fontWeight: 600,
+                        borderRadius: "var(--ovio-radius-chip, 7px)", padding: "0 12px", cursor: "pointer", fontFamily: FONT,
+                      }}
+                    >
+                      Use
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Row>
+          )}
           {aiProvider === "localOnly" && localLlmStates.map((model, index) => {
             const selected = localLlmModel === model.id;
             const pct = Math.round((model.progress || 0) * 100);
+            const metaLine = [model.tier, model.description, model.sizeLabel].filter(Boolean).join(" · ");
             return (
-              <Row key={model.id} title={model.title} sub={`${model.description} · ${model.sizeLabel}`} last={index === localLlmStates.length - 1} onClick={model.downloaded ? () => setLocalLlmModel(model.id) : undefined} stack={model.downloading}>
-                {model.downloading ? <div style={{ width: "100%", height: 4, borderRadius: 2, background: COLORS.border, overflow: "hidden", marginTop: 8 }}><div style={{ height: "100%", width: `${pct}%`, background: COLORS.accent }} /></div> : model.downloaded ? <span style={{ fontSize: 11, fontWeight: 600, color: selected ? COLORS.text : COLORS.textTertiary }}>{selected ? "Active" : "Ready"}</span> : <button onClick={(event) => { event.stopPropagation(); downloadLocalLlm(model.id); }} style={{ border: `1px solid ${COLORS.borderStrong}`, background: COLORS.surface, color: COLORS.text, fontSize: 11, fontWeight: 600, borderRadius: 7, padding: "4px 11px", cursor: "pointer", fontFamily: FONT }}>Download</button>}
+              <Row key={model.id} title={model.title} sub={metaLine} last={index === localLlmStates.length - 1} onClick={model.downloaded ? () => setLocalLlmModel(model.id) : undefined} stack={model.downloading}>
+                {model.downloading ? <div style={{ width: "100%", height: 4, borderRadius: 2, background: COLORS.border, overflow: "hidden", marginTop: 8 }}><div style={{ height: "100%", width: `${pct}%`, background: COLORS.text }} /></div> : model.downloaded ? <span style={{ fontSize: 11, fontWeight: 600, color: selected ? COLORS.text : COLORS.textTertiary }}>{selected ? "Active" : "Ready"}</span> : <button onClick={(event) => { event.stopPropagation(); downloadLocalLlm(model.id); }} style={{ border: `1px solid ${COLORS.borderStrong}`, background: COLORS.surface, color: COLORS.text, fontSize: 11, fontWeight: 600, borderRadius: "var(--ovio-radius-chip, 7px)", padding: "4px 11px", cursor: "pointer", fontFamily: FONT }}>Download</button>}
               </Row>
             );
           })}
         </Group>
 
         {/* ===== 3 · API key ===== */}
-        <Group label="OpenRouter API Key">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 14px 6px" }}>
+        <Group id="api-key" hidden={section !== "notes"} label="OpenRouter API Key">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 18px 6px" }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: COLORS.textSecondary }}>OpenRouter</div>
             <button onClick={() => setShowAddOr((s) => !s)} style={{ display: "flex", alignItems: "center", gap: 4, border: "none", background: "transparent", color: COLORS.textSecondary, fontSize: 12, cursor: "pointer", fontFamily: FONT }}>
               <Plus size={13} /> Add
             </button>
           </div>
           {showAddOr && (
-            <div style={{ display: "flex", gap: 6, marginBottom: 8, padding: "0 14px 8px" }}>
+            <div style={{ display: "flex", gap: 6, marginBottom: 8, padding: "0 18px 12px" }}>
               <input autoFocus value={newOr} onChange={(e) => setNewOr(e.target.value)}
                 placeholder="sk-or-v1-..."
                 style={{ flex: 1, border: `1px solid ${COLORS.borderStrong}`, outline: "none", fontSize: 12, fontFamily: FONT, color: COLORS.text, background: COLORS.surface2, borderRadius: 6, padding: "6px 8px" }} />
@@ -531,7 +975,7 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
             <KeyRow key={k.id} entry={k} provider="openrouter" onUpdate={(e) => updateKey("openrouter", e)} onRemove={(id) => removeKey("openrouter", id)} onToggle={(id) => toggleKey("openrouter", id)} last={i === openrouterKeys.length - 1} />
           ))}
           {!loadingKeys && openrouterKeys.length === 0 && (
-            <div style={{ fontSize: 11.5, color: COLORS.textTertiary, padding: "0 14px 10px" }}>Add your own key to use cloud AI notes. It is encrypted on this device and never hardcoded in Ovio.</div>
+            <div style={{ fontSize: 11.5, color: COLORS.textTertiary, padding: "2px 18px 14px" }}>Add your own key to use cloud AI notes. It is encrypted on this device and never hardcoded in Ovio.</div>
           )}
         </Group>
 
@@ -560,7 +1004,7 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
                   <X size={16} />
                 </button>
               </div>
-              <div style={{ fontSize: 11, color: COLORS.textTertiary, marginBottom: 14 }}>Ovio — Terms of Service & Conditions</div>
+              <div style={{ fontSize: 11, color: COLORS.textTertiary, marginBottom: 14 }}>Ovio Terms of Service & Conditions</div>
               <div style={{ fontSize: 12, color: COLORS.textSecondary, lineHeight: 1.75 }}>
                 <p><strong style={{ color: COLORS.text }}>1. Acceptance.</strong> By using Ovio you agree to these terms. If you don't agree, don't use the app.</p>
                 <p><strong style={{ color: COLORS.text }}>2. What Ovio does.</strong> Ovio records audio you choose to record, transcribes it (locally or via your configured cloud provider), and generates AI notes. You are responsible for what you record and for complying with the laws and consent rules that apply to recording conversations in your jurisdiction.</p>
@@ -577,7 +1021,7 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
         )}
 
         {/* ===== 4 · Data ===== */}
-        <Group label="Data">
+        <Group id="data" hidden={section !== "data"} label="Data">
           <Row title="Export everything" sub="Projects, recordings and notes as a JSON backup" onClick={onExport}>
             <Download size={14} color={COLORS.textSecondary} />
           </Row>
@@ -585,27 +1029,46 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
             <Upload size={14} color={COLORS.textSecondary} />
           </Row>
           <Row
+            title="Reset customization"
+            sub="Layouts, colours, fonts, card styling and hidden Home elements go back to defaults. Projects and recordings are untouched."
+            onClick={resetCustomization}
+          >
+            <span style={{ fontSize: 12, fontWeight: 500, color: resetCustomize ? COLORS.red : COLORS.textSecondary }}>
+              {resetCustomize ? "Confirm reset" : "Reset"}
+            </span>
+          </Row>
+          <Row
             title="Delete all data"
-            sub="Every project, recording, note and transcript — permanent"
-            onClick={onClearAll}
+            sub="Every project, recording, note and transcript, permanently"
+            onClick={() => setConfirmClearAll(true)}
             last
           >
-            <span style={{ fontSize: 12, fontWeight: 500, color: COLORS.red }}>Clear…</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: COLORS.red }}>Clear…</span>
           </Row>
         </Group>
 
+        <ConfirmModal
+          open={confirmClearAll}
+          title="Delete all workspace data?"
+          message="This will permanently erase every project, recording, transcript, and note stored in Ovio. This action cannot be undone."
+          confirmLabel="Delete everything"
+          danger
+          onConfirm={() => {
+            setConfirmClearAll(false);
+            onClearAll?.();
+          }}
+          onCancel={() => setConfirmClearAll(false)}
+        />
+
         {/* ===== 6 · Appearance ===== */}
         <div data-tour="settings-appearance">
-          <Group label="Appearance">
-            <Row title="Theme">
-              <Seg
-                value={themeMode}
-                onChange={saveTheme}
-                options={[
-                  { value: "light", label: "Light", icon: <Sun size={12} /> },
-                  { value: "dark", label: "Dark", icon: <Moon size={12} /> },
-                ]}
-              />
+          <Group id="appearance" hidden={section !== "appearance"} label="Appearance">
+            <Row
+              title="Theme"
+              sub="25 skins. Every skin derives its own text, borders and accent so nothing drops below readable contrast."
+              stack
+            >
+              <ThemeGrid value={themeMode} onPick={saveTheme} />
             </Row>
             <Row title="Animation">
               <Seg
@@ -629,79 +1092,21 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
           </Group>
         </div>
 
-        {/* ===== 7 · AI behavior ===== */}
-        <Group label="AI Behavior">
+        {/* ===== 7 · AI Configure link ===== */}
+        <Group hidden={section !== "notes"} label="AI Configure">
           <Row
-            title="Custom instructions"
-            sub="Embedded into every prompt — how the AI writes your notes and answers"
-            stack
+            title="Skills, instructions, depth and voice"
+            sub="The AI's entire personality lives in its own tab now"
+            onClick={() => setSection("ai-skills")}
+            last
           >
-            <textarea
-              value={behavior.customInstructions || ""}
-              onChange={(e) => setBehavior({ ...behavior, customInstructions: e.target.value })}
-              onBlur={() => saveBehavior(behavior)}
-              placeholder="e.g. I'm a product manager — always highlight decisions, owners and deadlines."
-              style={{
-                width: "100%", minHeight: 60, resize: "vertical", border: `1px solid ${COLORS.borderStrong}`,
-                outline: "none", fontSize: 12, fontFamily: FONT, color: COLORS.text,
-                background: COLORS.surface2, borderRadius: 7, padding: "8px 10px", lineHeight: 1.5,
-                marginTop: 8,
-              }}
-            />
+            <span style={{ fontSize: 12, fontWeight: 600, color: COLORS.textSecondary }}>Open</span>
           </Row>
-          <Row
-            title="Note sections"
-            sub="Always included in every AI note"
-            stack
-          >
-            <div style={{ display: "flex", flexDirection: "column", marginTop: 8, width: "100%" }}>
-              {NOTE_SECTIONS.map((s, i) => {
-                const on = behavior.skills?.[s.id] !== false;
-                return (
-                  <div
-                    key={s.id}
-                    onClick={() => saveBehavior({ ...behavior, skills: { ...behavior.skills, [s.id]: !on } })}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 10, padding: "7px 2px",
-                      cursor: "pointer",
-                      borderBottom: i < NOTE_SECTIONS.length - 1 ? `1px solid ${COLORS.border}` : "none",
-                    }}
-                  >
-                    <div style={{
-                      width: 26, height: 16, borderRadius: 8, position: "relative", flexShrink: 0,
-                      background: on ? COLORS.text : COLORS.borderStrong, transition: "background 150ms ease",
-                    }}>
-                      <div style={{ position: "absolute", top: 2, width: 12, height: 12, borderRadius: 999, background: "#fff", left: on ? 12 : 2, transition: "left 150ms ease" }} />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <span style={{ fontSize: 12, fontWeight: 500, color: COLORS.text }}>{s.label}</span>
-                      <span style={{ fontSize: 10.5, color: COLORS.textTertiary, marginLeft: 8 }}>{s.desc}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Row>
-          <Row title="Notes depth" last>
-            <Seg
-              small
-              value={behavior.depth || "detailed"}
-              onChange={(d) => saveBehavior({ ...behavior, depth: d })}
-              options={[
-                { value: "detailed", label: "Detailed" },
-                { value: "concise", label: "Concise" },
-              ]}
-            />
-          </Row>
-          {behaviorSaved && (
-            <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 14px 10px", fontSize: 11, color: COLORS.textSecondary }}>
-              <Check size={12} /> saved
-            </div>
-          )}
         </Group>
 
+
         {/* ===== 8 · Privacy ===== */}
-        <Group label="Privacy">
+        <Group id="privacy" hidden={section !== "privacy"} label="Privacy">
           <Row
             title="Anonymous usage stats"
             sub="One ping at launch: a random install id, the app version and your OS. No transcripts, files, project names or account data. Off means Ovio sends nothing."
@@ -718,7 +1123,7 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
         </Group>
 
         {/* ===== 9 · Legal ===== */}
-        <Group label="Legal">
+        <Group id="legal" hidden={section !== "privacy"} label="Legal">
           <Row
             title="Terms of Service & Conditions"
             sub="Your rights, your data, acceptable use"
@@ -735,6 +1140,8 @@ export default function Settings({ onNavigate, mode, setMode, localSttModel, set
           anywhere except to their respective providers.
         </div>
       </div>
+      </div>
+      )}
     </div>
   );
 }

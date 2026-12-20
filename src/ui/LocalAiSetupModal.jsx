@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Download, Sparkles, X } from "lucide-react";
+import {
+  IconCheck as Check,
+  IconDownload as Download,
+  IconCommand as Sparkles,
+  IconClose as X,
+} from "./icons";
 import { COLORS, CTA, FONT } from "./theme";
 
 function percent(model) {
@@ -63,9 +68,9 @@ export function LocalAiSetupModal({ modelId, onClose }) {
       aria-modal="true"
       aria-labelledby="ovio-local-ai-title"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}
-      style={{ position: "fixed", inset: 0, zIndex: 1250, display: "grid", placeItems: "center", padding: 24, background: "rgba(0,0,0,.38)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)", fontFamily: FONT, animation: "ovioFadeIn 180ms ease both" }}
+      style={{ position: "fixed", inset: 0, zIndex: 1250, display: "grid", placeItems: "center", padding: 24, background: "rgba(0,0,0,.42)", fontFamily: FONT, animation: "ovioFadeIn 160ms ease both" }}
     >
-      <section style={{ width: 452, maxWidth: "100%", padding: "24px 24px 20px", borderRadius: 22, color: COLORS.text, background: COLORS.surface, border: `1px solid ${COLORS.border}`, boxShadow: "0 24px 70px rgba(0,0,0,.28)", animation: "ovioScaleIn 260ms cubic-bezier(.22,1,.36,1) both" }}>
+      <section style={{ width: 452, maxWidth: "100%", padding: "22px 22px 18px", borderRadius: 14, color: COLORS.text, background: COLORS.surface, border: `1px solid ${COLORS.borderStrong}`, boxShadow: "0 14px 40px rgba(0,0,0,.28)", animation: "ovioFadeIn 160ms ease both" }}>
         <header style={{ display: "flex", gap: 13, alignItems: "flex-start" }}>
           <span style={{ width: 38, height: 38, flex: "0 0 auto", display: "grid", placeItems: "center", borderRadius: 11, color: COLORS.text, background: COLORS.surface2 }}>
             {ready ? <Check size={18} /> : <Sparkles size={18} />}

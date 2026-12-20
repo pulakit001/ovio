@@ -12,15 +12,18 @@ let mainWindow;
 
 const IS_WIN = process.platform === "win32";
 // Header height in App.jsx — the Windows caption buttons are centred in it.
-const HEADER_H = 72;
+const HEADER_H = 54;
+
+const LIGHT_THEME_IDS = new Set(["light", "rosewater", "mint", "lilac", "sand", "graphite", "aperture", "island", "valley"]);
 
 // Colours for the Windows title-bar overlay, kept in step with the renderer
 // palette so the caption buttons sit flush on Ovio's own header.
 function windowChrome() {
-  const dark = loadSettings().theme === "dark";
+  const theme = loadSettings().theme || "light";
+  const light = LIGHT_THEME_IDS.has(theme);
   return {
-    background: dark ? "#050507" : "#FAFAF8",
-    symbol: dark ? "#EDEDED" : "#141414",
+    background: light ? "#F4F5F2" : "#0B0D10",
+    symbol: light ? "#182119" : "#F2F4F7",
   };
 }
 
@@ -152,7 +155,25 @@ app.whenReady().then(() => {
     onUpdateAvailable: (info) => broadcastToMain("updater:update", info),
     onRemoteMessage: (msg) => broadcastToMain("updater:message", msg),
   });
-  registerSettingsIpc({ onChange: applyWindowsTitleBar });
+  registerSettingsIpc({
+    onChange: () => {
+      applyWindowsTitleBar();
+      // A settings change is the only way localSttModel can move, so keep the
+      // sidecar pointed at the selected checkpoint. Switching stops the old
+      // sidecar; the next recording starts the new model.
+      try {
+        const current = loadSettings();
+        let { localSttModel } = current;
+        // Auto mode and Koyal Hindi were removed. Old saved ids move to
+        // Qwen3-ASR, which works on every OS.
+        if (localSttModel === "auto" || localSttModel === "koyal-hi") {
+          localSttModel = "qwen3";
+          try { persistSettings({ ...current, localSttModel }); } catch {}
+        }
+        if (parakeet.isLocalModel(localSttModel)) parakeet.setActiveModel(localSttModel);
+      } catch {}
+    },
+  });
   registerStoreIpc(); // durable disk-backed library (replaces localStorage)
 
   // The default Electron menu (File/Edit/View/Window/Help) has no place in a
@@ -200,6 +221,7 @@ app.whenReady().then(() => {
         const s = loadSettings();
         if (
           !s.parakeetDefaulted &&
+          st?.active === "parakeet" &&
           s.localSttModel !== "parakeet" &&
           st?.weights?.downloaded &&
           st?.engine?.state === "ready"
@@ -223,12 +245,19 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle("parakeet:status", () => parakeet.status());
-  ipcMain.handle("parakeet:installEngine", () => parakeet.installEngine());
-  ipcMain.handle("parakeet:downloadWeights", () => parakeet.downloadWeights());
-  // One press for the whole Parakeet install (engine + weights).
-  ipcMain.handle("parakeet:setup", () => parakeet.setup());
+  ipcMain.handle("parakeet:installEngine", (_event, modelId) => parakeet.installEngine(modelId));
+  ipcMain.handle("parakeet:downloadWeights", (_event, modelId) => parakeet.downloadWeights(modelId));
+  // One press for the whole install (engine + that model's weights).
+  ipcMain.handle("parakeet:setup", (_event, modelId) => parakeet.setup(modelId));
+  // Which local checkpoint the sidecar should serve.
+  ipcMain.handle("parakeet:setModel", (_event, modelId) => parakeet.setActiveModel(modelId));
   ipcMain.handle("parakeet:ensureServer", () => parakeet.ensureServer());
   ipcMain.handle("parakeet:transcribeFile", (_event, filePath) => parakeet.transcribeFile(filePath));
+  // Offline Hindi <-> English translation (OPUS-MT worker).
+  ipcMain.handle("parakeet:translate", (_event, text, direction) => parakeet.translateText(text, direction));
+  ipcMain.handle("parakeet:translationStatus", () => parakeet.translationStatus());
+  ipcMain.handle("parakeet:downloadTranslation", (_event, id) => parakeet.downloadTranslation(id));
+  ipcMain.handle("parakeet:setupHindiPack", () => parakeet.setupHindiPack());
 
   // ----- In-app local AI notes -----
   ipcMain.handle("local-llm:status", () => localLlm.status());
@@ -356,8 +385,20 @@ app.whenReady().then(() => {
       shell.openExternal(url);
     }
   });
-  // Pre-warm the sidecar if Parakeet is the selected (or defaulted) model.
-  if (loadSettings().localSttModel === "parakeet") {
+  // Pre-warm the sidecar if a local model is selected (or defaulted) and is
+  // valid on this OS. A settings file copied from another machine (for example
+  // qwen3 on Windows) falls back to Parakeet instead of pinning a dead model.
+  const startupSettings = loadSettings();
+  let startupModel = startupSettings.localSttModel;
+  if (startupModel === "auto" || startupModel === "koyal-hi") startupModel = "qwen3";
+  if (startupModel && !parakeet.isLocalModel(startupModel)) {
+    startupModel = "parakeet";
+    try { persistSettings({ ...startupSettings, localSttModel: startupModel }); } catch {}
+  } else if (startupModel !== startupSettings.localSttModel) {
+    try { persistSettings({ ...startupSettings, localSttModel: startupModel }); } catch {}
+  }
+  if (parakeet.isLocalModel(startupModel)) {
+    parakeet.setActiveModel(startupModel);
     parakeet
       .ensureServer()
       .then(({ port, device }) => console.log(`[ovio] Parakeet sidecar ready on :${port} (${device})`))
@@ -368,6 +409,7 @@ app.whenReady().then(() => {
 app.on("before-quit", () => {
   stopUpdater();
   localLlm.dispose();
+  parakeet.stopTranslateWorker();
   parakeet.stopServer();
 });
 

@@ -1,28 +1,8 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
+import { DEFAULT_CUSTOMIZATION, normalizeCustomization, normalizeTranscription } from "../ui/customization";
+import { normalizeAiBehavior } from "../services/aiPrompts";
 
 const SettingsContext = createContext(null);
-
-// The four note sections embedded into every AI note (Settings → AI Behavior).
-const DEFAULT_AI_BEHAVIOR = {
-  customInstructions: "",
-  skills: {
-    overview: true,
-    keyPoints: true,
-    detailedSummary: true,
-    followUps: true,
-  },
-  depth: "detailed",
-};
-
-// Older settings files used agent-skill ids — map anything still present
-// forward so stale toggles can't break the shape.
-function normalizeAiBehavior(raw) {
-  return {
-    ...DEFAULT_AI_BEHAVIOR,
-    ...(raw || {}),
-    skills: { ...DEFAULT_AI_BEHAVIOR.skills, ...((raw || {}).skills || {}) },
-  };
-}
 
 export function SettingsProvider({ children }) {
   const [settings, setSettings] = useState(null);
@@ -42,10 +22,12 @@ export function SettingsProvider({ children }) {
           onboardingSkipped: !!s.onboardingSkipped,
           openrouterKeys: s.openrouterKeys || [],
           aiProvider: s.aiProvider || "cloud",
-          localLlmModel: s.localLlmModel || "qwen2.5-3b",
+          localLlmModel: s.localLlmModel || "qwen3-8b",
           animations: s.animations || "full",
           theme: s.theme || "light",
+          customization: normalizeCustomization(s.customization || DEFAULT_CUSTOMIZATION),
           aiBehavior: normalizeAiBehavior(s.aiBehavior),
+          transcription: normalizeTranscription(s.transcription),
           legalVersion: s.legalVersion || 1,
           userName: s.userName || "",
           tourComplete: !!s.tourComplete,
@@ -62,8 +44,12 @@ export function SettingsProvider({ children }) {
           onboardingSkipped: false,
           openrouterKeys: [],
           aiProvider: "cloud",
-          localLlmModel: "qwen2.5-3b",
+          localLlmModel: "qwen3-8b",
           usageStats: true,
+          theme: "light",
+          customization: normalizeCustomization(DEFAULT_CUSTOMIZATION),
+          aiBehavior: normalizeAiBehavior(),
+          transcription: normalizeTranscription(),
         });
       }
     } catch (e) {
@@ -74,8 +60,12 @@ export function SettingsProvider({ children }) {
         onboardingSkipped: false,
         openrouterKeys: [],
         aiProvider: "cloud",
-        localLlmModel: "qwen2.5-3b",
+        localLlmModel: "qwen3-8b",
         usageStats: true,
+        theme: "light",
+        customization: normalizeCustomization(DEFAULT_CUSTOMIZATION),
+        aiBehavior: normalizeAiBehavior(),
+        transcription: normalizeTranscription(),
       });
     } finally {
       setLoading(false);
@@ -96,6 +86,8 @@ export function SettingsProvider({ children }) {
       setSettings((prev) => {
         const next = { ...prev, ...patch };
         if (patch.aiBehavior) next.aiBehavior = normalizeAiBehavior(patch.aiBehavior);
+        if (patch.customization) next.customization = normalizeCustomization(patch.customization);
+        if (patch.transcription) next.transcription = normalizeTranscription(patch.transcription);
         return next;
       });
       return true;

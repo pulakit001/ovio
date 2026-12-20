@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { IconArrowLeft as ArrowLeft, IconArrowRight as ArrowRight } from "../ui/icons";
 import { COLORS, CTA, FONT, isLight } from "../ui/theme";
 
 const PAD = 8;
@@ -169,7 +169,7 @@ export default function GuidedTour({ open, steps, onFinish, onSkip, onIndexChang
               className="ovio-tour-btn"
               onClick={back}
               aria-label="Previous step"
-              style={{ width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", border: `1px solid ${COLORS.border}`, borderRadius: 999, background: "transparent", color: COLORS.textSecondary, cursor: "pointer" }}
+              style={{ width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", border: `1px solid ${COLORS.border}`, borderRadius: 8, background: "transparent", color: COLORS.textSecondary, cursor: "pointer" }}
             >
               <ArrowLeft size={14} />
             </button>
@@ -179,7 +179,7 @@ export default function GuidedTour({ open, steps, onFinish, onSkip, onIndexChang
             type="button"
             className="ovio-tour-btn"
             onClick={next}
-            style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 34, padding: "0 15px", border: "none", borderRadius: 999, background: CTA.bg, color: CTA.fg, fontSize: 12.5, fontWeight: 620, cursor: "pointer" }}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 34, padding: "0 13px", border: "none", borderRadius: 8, background: CTA.bg, color: CTA.fg, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}
           >
             {last ? "Start recording" : "Next"} {!last && <ArrowRight size={13} />}
           </button>

@@ -53,7 +53,7 @@ body {
 
 ::-webkit-scrollbar-thumb {
   background: var(--ovio-scroll-thumb, rgba(10, 10, 10, 0.16));
-  border-radius: 3px;
+  border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -61,5 +61,32 @@ body {
 }
 
 ::selection {
-  background: var(--ovio-selection, rgba(143, 194, 43, 0.26));
+  background: var(--ovio-selection, rgba(63, 143, 54, 0.26));
 }
+
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--ovio-focus, #3f8f36);
+  outline-offset: 2px;
+}
+
+/* Buttons stay flat and precise: no pressed-in scale on every click. */
+button:active {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 120ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

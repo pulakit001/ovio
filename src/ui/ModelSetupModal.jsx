@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { IconClose as X } from "./icons";
 import { COLORS, CTA, FONT } from "./theme";
 
 // 1.2 GB / 2.5 GB — binary units, one decimal.
@@ -23,6 +23,7 @@ function gb(bytes) {
 function sameVisibleState(a, b) {
   if (!a || !b) return false;
   return (
+    a.active === b.active &&
     a.engine?.state === b.engine?.state &&
     a.engine?.step === b.engine?.step &&
     !!a.weights?.downloading === !!b.weights?.downloading &&
@@ -80,14 +81,20 @@ export function useLocalModelSetup() {
   const start = () => {
     if (!api) return;
     const run = api.setup
-      ? api.setup()
-      : Promise.allSettled([api.installEngine?.(), api.downloadWeights?.()]);
+      ? api.setup(status?.id)
+      : Promise.allSettled([api.installEngine?.(status?.id), api.downloadWeights?.(status?.id)]);
     run.catch(() => {});
   };
 
   return {
     available: !!api,
     status,
+    // Short name of the selected checkpoint, so setup copy never says
+    // "Parakeet" while the user is on another engine.
+    modelName:
+      status?.id === "nemotron" ? "Nemotron"
+        : status?.id === "qwen3" ? "Qwen3-ASR"
+          : "Parakeet",
     engine,
     weights,
     engineReady,
@@ -109,7 +116,7 @@ export function useLocalModelSetup() {
 const COPY = {
   weights: {
     title: "Your model is still downloading",
-    body: "Ovio is pulling Parakeet-TDT v3 onto this Mac. Recording turns on the moment it finishes.",
+    body: "Ovio is pulling your local model onto this Mac. Recording turns on the moment it finishes.",
   },
   engine: {
     title: "Getting your model ready",
@@ -117,11 +124,11 @@ const COPY = {
   },
   "idle-weights": {
     title: "The model file is missing",
-    body: "The engine is already in place. Parakeet-TDT v3 still needs its model file before it can hear anything — one press starts that download.",
+    body: "The engine is already in place. Your model file is still missing, so one press starts that download.",
   },
   "idle-engine": {
-    title: "Parakeet isn’t set up yet",
-    body: "One press installs the local engine and downloads the 2.5 GB model together. Recording turns on when both finish.",
+    title: "The local model isn’t set up yet",
+    body: "One press installs the local engine and downloads the model file together. Recording turns on when both finish.",
   },
   error: {
     title: "The local engine hit a problem",
@@ -129,7 +136,7 @@ const COPY = {
   },
   ready: {
     title: "Your model is ready",
-    body: "Parakeet-TDT v3 is installed and runs on this Mac. Your voice never leaves the machine.",
+    body: "The local model is installed and runs on this Mac. Your voice never leaves the machine.",
   },
 };
 
@@ -195,7 +202,7 @@ export function ModelSetupModal({ setup, onClose, onReady }) {
             ? "Try again"
             : setup.stage === "idle-weights"
               ? "Download model"
-              : "Set up Parakeet",
+              : `Set up ${setup.modelName}`,
           onClick: setup.start,
         }
       : null;
@@ -209,21 +216,20 @@ export function ModelSetupModal({ setup, onClose, onReady }) {
       style={{
         position: "fixed", inset: 0, zIndex: 1200,
         display: "flex", alignItems: "center", justifyContent: "center",
-        background: "rgba(0,0,0,0.38)",
-        backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)",
+        background: "rgba(0,0,0,0.42)",
         padding: 24, fontFamily: FONT,
-        animation: "ovioFadeIn 180ms ease both",
+        animation: "ovioFadeIn 160ms ease both",
       }}
     >
       <div
         style={{
           width: 460, maxWidth: "100%",
           background: COLORS.surface,
-          border: `1px solid ${COLORS.border}`,
-          borderRadius: 22,
-          padding: "24px 24px 20px",
-          boxShadow: "0 24px 70px rgba(0,0,0,0.28)",
-          animation: "ovioScaleIn 260ms cubic-bezier(.22,1,.36,1) both",
+          border: `1px solid ${COLORS.borderStrong}`,
+          borderRadius: 14,
+          padding: "22px 22px 18px",
+          boxShadow: "0 14px 40px rgba(0,0,0,0.28)",
+          animation: "ovioFadeIn 160ms ease both",
         }}
       >
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
@@ -284,7 +290,7 @@ export function ModelSetupModal({ setup, onClose, onReady }) {
               <div style={{
                 position: "absolute", top: 0, bottom: 0, left: 0,
                 width: indeterminate ? "34%" : `${Math.max(setup.percent, 1)}%`,
-                background: COLORS.accent,
+                background: COLORS.text,
                 animation: indeterminate ? "ovioBarSlide 1.7s cubic-bezier(.5,0,.5,1) infinite" : "none",
               }} />
             </div>

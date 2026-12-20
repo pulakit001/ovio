@@ -25,7 +25,8 @@ const DEFAULT_SETTINGS = {
     sttLocal: true,
   },
   aiProvider: "cloud",
-  localLlmModel: "qwen2.5-3b",
+  openrouterModel: "auto",
+  localLlmModel: "qwen3-8b",
   // ---- UI animation level ----
   // "full" = everything; "reduced" = transitions only, no loops/pulses;
   // "off" = instant switches, no motion at all.
@@ -37,10 +38,38 @@ const DEFAULT_SETTINGS = {
   aiBehavior: {
     // Short custom instructions appended to every notes/chat prompt.
     customInstructions: "",
-    // The four embedded note sections toggled in Settings → AI Behavior.
+    // The four embedded note sections toggled in the AI Configure tab.
     skills: { overview: true, keyPoints: true, detailedSummary: true, followUps: true },
-    // "detailed" (default) vs "concise" notes depth.
+    // "detailed" (default) vs "concise" notes depth (legacy label).
     depth: "detailed",
+    // 1 (skeleton) to 5 (exhaustive).
+    depthLevel: 4,
+    // neutral | professional | casual | academic | direct
+    tone: "neutral",
+    // "auto" follows the transcript, otherwise a pinned note language.
+    language: "auto",
+    // Optional musts/skips checked in the AI Configure tab.
+    include: {},
+    exclude: {},
+    // User-authored skills: [{ id, name, prompt, enabled }]
+    customSkills: [],
+  },
+  // ---- Transcription (Settings → Transcription) ----
+  // accuracy 0 = fastest, 100 = most accurate. Pins the expected language for
+  // each on-device model ("auto" keeps the engine's own detection).
+  transcription: {
+    accuracy: 85,
+    languageByModel: { parakeet: "auto", qwen3: "auto", nemotron: "auto" },
+    // Whatever language is spoken, the transcript is written in English.
+    englishOutput: true,
+  },
+  // ---- Customization ----
+  // Shape is owned by src/ui/customization.js, which normalizes whatever is
+  // stored here. Kept as a nested object so one write carries every choice.
+  customization: {
+    home: { layout: "classic" },
+    projects: {},
+    recorder: { layout: "classic", colors: {} },
   },
   // Bump when the legal text changes so users can be re-notified.
   legalVersion: 1,
@@ -193,8 +222,14 @@ function migrateParsed(parsed) {
     delete out.ollamaUrl;
     delete out.ollamaModel;
     delete out.sttModel;
-    if (!out.localLlmModel) out.localLlmModel = "qwen2.5-3b";
+    if (!out.localLlmModel) out.localLlmModel = "qwen3-8b";
     if (out.localSttModel !== "parakeet") out.localSttModel = "parakeet";
+    migrated = true;
+  }
+  // Nemotron is parked until it is re-enabled in electron/parakeet.cjs, so a
+  // settings file that still points at it falls back to Parakeet.
+  if (out.localSttModel === "nemotron") {
+    out.localSttModel = "parakeet";
     migrated = true;
   }
   // v4 removes the global instant-recording hotkey and its background panel.
@@ -202,6 +237,23 @@ function migrateParsed(parsed) {
   if (!parsed.settingsVersion || parsed.settingsVersion < 4) {
     out.settingsVersion = 4;
     delete out.ambient;
+    migrated = true;
+  }
+  // v5 removes Koyal Hindi and the old Auto mode. Anyone on either moves to
+  // Qwen3-ASR, which now works on every operating system.
+  if (!parsed.settingsVersion || parsed.settingsVersion < 5) {
+    if (out.localSttModel === "koyal-hi" || out.localSttModel === "auto") {
+      out.localSttModel = "qwen3";
+    }
+    if (out.transcription && typeof out.transcription === "object") {
+      const languageByModel = { ...(out.transcription.languageByModel || {}) };
+      delete languageByModel["koyal-hi"];
+      delete languageByModel.auto;
+      if (!languageByModel.qwen3) languageByModel.qwen3 = "auto";
+      if (!languageByModel.parakeet) languageByModel.parakeet = "auto";
+      out.transcription = { ...out.transcription, languageByModel };
+    }
+    out.settingsVersion = 5;
     migrated = true;
   }
   // Transcription is strictly Local or Cloud: legacy "hybrid" behaved as

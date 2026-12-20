@@ -1,39 +1,41 @@
-// In-app local AI notes engine. This deliberately owns the runtime and model
-// files so Ovio never depends on an external daemon or a separate API key.
+// In-app local AI notes engine. Owns the runtime and model files directly so
+// Ovio never depends on an external daemon or API key for on-device notes.
 const { app } = require("electron");
 const fs = require("fs");
 const path = require("path");
 
 const LOCAL_LLM_MODELS = {
-  "qwen2.5-1.5b": {
-    id: "qwen2.5-1.5b",
-    title: "Qwen 2.5 · 1.5B",
-    description: "Fastest — best for short notes and lower-memory computers",
-    sizeLabel: "~1.1 GB",
-    uri: "hf:bartowski/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M",
-  },
   "qwen2.5-3b": {
     id: "qwen2.5-3b",
-    title: "Qwen 2.5 · 3B",
-    description: "Recommended balance of speed and detailed notes",
+    title: "Small · Qwen 2.5 3B",
+    description: "Fast and lightweight for quick notes on any machine · 4–8 GB RAM",
     sizeLabel: "~2.0 GB",
+    tier: "Small",
     uri: "hf:bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M",
   },
-  "qwen2.5-7b": {
-    id: "qwen2.5-7b",
-    title: "Qwen 2.5 · 7B",
-    description: "Most capable — best for long, nuanced sessions",
-    sizeLabel: "~4.7 GB",
-    uri: "hf:bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M",
+  "qwen3-8b": {
+    id: "qwen3-8b",
+    title: "Medium · Qwen 3 8B",
+    description: "Balanced default — sharp synthesis, strong detail & Hinglish · 8–12 GB RAM",
+    sizeLabel: "~5.0 GB",
+    tier: "Medium · Default",
+    thinking: true,
+    uri: "hf:bartowski/Qwen_Qwen3-8B-GGUF:Q4_K_M",
+  },
+  "qwen3-14b": {
+    id: "qwen3-14b",
+    title: "Large · Qwen 3 14B",
+    description: "Maximum accuracy & exhaustive note coverage · 16–24 GB RAM",
+    sizeLabel: "~9.0 GB",
+    tier: "Extremely Large",
+    thinking: true,
+    uri: "hf:bartowski/Qwen_Qwen3-14B-GGUF:Q4_K_M",
   },
 };
 
-const DEFAULT_LOCAL_LLM_MODEL = "qwen2.5-3b";
+const DEFAULT_LOCAL_LLM_MODEL = "qwen3-8b";
 const downloads = new Map();
 let loaded = null;
-// A context with one sequence can serve one generation at a time. Serializing
-// work here keeps dashboard questions, chat, and automatic notes from racing
-// for that sequence.
 let generationQueue = Promise.resolve();
 
 function modelsDir() {
@@ -42,30 +44,43 @@ function modelsDir() {
 function markerPath(id) {
   return path.join(modelsDir(), `${id}.json`);
 }
+function bundledModelsDir() {
+  const res = process.resourcesPath || "";
+  return res ? path.join(res, "local-llm-models") : "";
+}
 function savedModelPath(id) {
-  try { return JSON.parse(fs.readFileSync(markerPath(id), "utf8")).path || ""; } catch { return ""; }
+  try {
+    const userPath = JSON.parse(fs.readFileSync(markerPath(id), "utf8")).path || "";
+    if (userPath && fs.existsSync(userPath)) return userPath;
+  } catch {}
+  try {
+    const bDir = bundledModelsDir();
+    if (bDir) {
+      const marker = path.join(bDir, `${id}.json`);
+      if (fs.existsSync(marker)) {
+        const meta = JSON.parse(fs.readFileSync(marker, "utf8"));
+        const rel = meta.file || path.basename(meta.path || "");
+        const candidate = rel ? path.join(bDir, rel) : "";
+        if (candidate && fs.existsSync(candidate)) return candidate;
+      }
+    }
+  } catch {}
+  return "";
+}
+
+function stripReasoning(raw) {
+  return String(raw || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<\/?think>/gi, "")
+    .trim();
 }
 
 async function llamaModule() {
-  // node-llama-cpp is ESM-only. Keeping this import lazy prevents app startup
-  // from failing on a machine that never chooses local notes.
   return import("node-llama-cpp");
 }
 
-async function getModelPath(id) {
-  const def = LOCAL_LLM_MODELS[id];
-  if (!def) throw new Error("Unknown local AI model");
-  const llama = await llamaModule();
-  const downloader = await llama.createModelDownloader({
-    modelUri: def.uri,
-    dirPath: modelsDir(),
-    showCliProgress: false,
-  });
-  return downloader.entrypointFilePath;
-}
-
 async function status() {
-  const items = Object.values(LOCAL_LLM_MODELS).map((def) => {
+  return Object.values(LOCAL_LLM_MODELS).map((def) => {
     const file = savedModelPath(def.id);
     const downloaded = !!file && fs.existsSync(file) && fs.statSync(file).size > 50 * 1024 * 1024;
     const bytes = downloaded ? fs.statSync(file).size : 0;
@@ -82,7 +97,6 @@ async function status() {
       active: loaded?.id === def.id,
     };
   });
-  return items;
 }
 
 async function downloadModel(id, onProgress = () => {}) {
@@ -136,9 +150,13 @@ async function ensureLoaded(id) {
   const { getLlama } = await llamaModule();
   const llama = await getLlama({ logLevel: "error" });
   const model = await llama.loadModel({ modelPath: file });
-  // 8K comfortably covers ordinary recorded sessions while avoiding the RAM
-  // cliff that makes a local app feel unreliable on Windows and Linux laptops.
-  const context = await model.createContext({ contextSize: 8192 });
+  // Prefer 16K context for longer meetings; safely fall back to 8K on lower-RAM machines.
+  let context;
+  try {
+    context = await model.createContext({ contextSize: 16384 });
+  } catch {
+    context = await model.createContext({ contextSize: 8192 });
+  }
   loaded = { id: modelId, llama, model, context };
   return loaded;
 }
@@ -153,9 +171,6 @@ async function unloadRuntime() {
 
 async function acquireSequence(modelId) {
   let runtime = await ensureLoaded(modelId);
-  // This recovery is for sessions started by an older app build, where a
-  // sequence may have been left reserved. Normal requests never hit it: their
-  // sequence is awaited below before the queue advances.
   if (runtime.context.sequencesLeft < 1) {
     await unloadRuntime();
     runtime = await ensureLoaded(modelId);
@@ -163,29 +178,65 @@ async function acquireSequence(modelId) {
   return { runtime, sequence: runtime.context.getSequence() };
 }
 
-async function generateOne({ modelId, messages, system, maxTokens = 4096, temperature = 0.3, onToken }) {
-  const { runtime, sequence } = await acquireSequence(modelId);
+async function generateOne({ modelId, messages, system, maxTokens = 6144, temperature = 0.25, onToken }) {
+  const def = LOCAL_LLM_MODELS[modelId] || LOCAL_LLM_MODELS[DEFAULT_LOCAL_LLM_MODEL];
+  const { runtime, sequence } = await acquireSequence(def.id);
   const { LlamaChatSession } = await llamaModule();
+  const effectiveSystem = def.thinking
+    ? `${system || "You are a helpful note-taking assistant."}\n\nRespond directly with the final polished notes without exposing internal reasoning. /no_think`
+    : (system || "You are a helpful note-taking assistant.");
   const session = new LlamaChatSession({
     contextSequence: sequence,
-    systemPrompt: system || "You are a helpful note-taking assistant.",
+    systemPrompt: effectiveSystem,
     autoDisposeSequence: false,
   });
   try {
     let answer = "";
+    let inThink = false;
+    let buffer = "";
+    const emitClean = (chunk) => {
+      if (!onToken || !chunk) return;
+      if (!def.thinking) { onToken(chunk); return; }
+      buffer += chunk;
+      while (buffer.length > 0) {
+        if (inThink) {
+          const endIdx = buffer.indexOf("</think>");
+          if (endIdx === -1) {
+            if (buffer.length > 16) buffer = buffer.slice(-16);
+            return;
+          }
+          buffer = buffer.slice(endIdx + 8);
+          inThink = false;
+        } else {
+          const startIdx = buffer.indexOf("<think>");
+          if (startIdx === -1) {
+            const safeLen = Math.max(0, buffer.length - 8);
+            if (safeLen > 0) {
+              onToken(buffer.slice(0, safeLen));
+              buffer = buffer.slice(safeLen);
+            }
+            return;
+          }
+          if (startIdx > 0) onToken(buffer.slice(0, startIdx));
+          buffer = buffer.slice(startIdx + 7);
+          inThink = true;
+        }
+      }
+    };
+
     for (const message of messages || []) {
       if (message.role === "assistant") continue;
       answer = await session.prompt(String(message.content || ""), {
-        maxTokens: Math.min(Number(maxTokens) || 4096, 4096),
+        maxTokens: Math.min(Number(maxTokens) || 6144, 8192),
         temperature: Number(temperature) || 0,
-        onTextChunk: (chunk) => onToken?.(chunk),
+        onTextChunk: emitClean,
       });
     }
-    if (!answer.trim()) throw new Error("The local model returned an empty response");
-    return { text: answer.trim(), provider: "local", keyName: LOCAL_LLM_MODELS[runtime.id].title };
+    if (!inThink && buffer) onToken?.(buffer);
+    const cleaned = stripReasoning(answer);
+    if (!cleaned) throw new Error("The local model returned an empty response");
+    return { text: cleaned, provider: "local", keyName: LOCAL_LLM_MODELS[runtime.id].title };
   } finally {
-    // node-llama-cpp releases a sequence asynchronously. Await it before the
-    // next queued request asks the context for its only available sequence.
     try { session.dispose({ disposeSequence: false }); } catch {}
     try { await sequence.dispose(); } catch {}
   }
@@ -196,7 +247,6 @@ function generate(request) {
     () => generateOne(request),
     () => generateOne(request),
   );
-  // Keep the queue live after a failed prompt so a later request can recover.
   generationQueue = next.catch(() => {});
   return next;
 }

@@ -121,6 +121,14 @@
       {
         "from": "electron/parakeet_server.py",
         "to": "parakeet_server.py"
+      },
+      {
+        "from": "electron/translate_worker.py",
+        "to": "translate_worker.py"
+      },
+      {
+        "from": "bundled-models/models",
+        "to": "models"
       }
     ],
     "afterPack": "build/afterPack.cjs"

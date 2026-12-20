@@ -4,29 +4,32 @@ import { useSettings } from "../context/SettingsContext";
 
 const DEBOUNCE_MS = 6000;
 
-// Fresh API keys are read straight from the main process on every run — the
-// React-context copy can go stale if keys were added or changed mid-session.
+// Fresh API keys and AI Configure choices are read straight from the main
+// process on every run — the React-context copy can go stale if keys or AI
+// settings were changed mid-session. AI Configure's language is the single
+// source of truth; the transcription language no longer overrides it.
 async function fetchKeys(settings) {
   try {
     const plain = await window.settingsAPI.getPlain();
     return {
       openrouterKeys: plain.openrouterKeys || [],
       aiProvider: plain.aiProvider || settings?.aiProvider || "cloud",
-      localLlmModel: plain.localLlmModel || settings?.localLlmModel || "qwen2.5-3b",
-      // Settings → AI Behavior rides along to every notes/chat call.
+      localLlmModel: plain.localLlmModel || settings?.localLlmModel || "qwen3-8b",
+      openrouterModel: plain.openrouterModel || settings?.openrouterModel || "auto",
       aiBehavior: plain.aiBehavior || settings?.aiBehavior || {},
     };
   } catch {
     return {
       openrouterKeys: [],
       aiProvider: settings?.aiProvider || "cloud",
-      localLlmModel: settings?.localLlmModel || "qwen2.5-3b",
+      localLlmModel: settings?.localLlmModel || "qwen3-8b",
+      openrouterModel: settings?.openrouterModel || "auto",
       aiBehavior: settings?.aiBehavior || {},
     };
   }
 }
 
-export default function useAutoNotes(transcript, isTranscribing) {
+export default function useAutoNotes(transcript, isTranscribing, noteDraft = "") {
   const { getActiveOpenRouterKeys, settings } = useSettings();
   const [aiNotes, setAiNotes] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -46,17 +49,20 @@ export default function useAutoNotes(transcript, isTranscribing) {
   const busyRef = useRef(false);
   const rerunRef = useRef(false);
   const aliveRef = useRef(true);
-  const keysRef = useRef({ openrouterKeys: [], aiProvider: "cloud", localLlmModel: "qwen2.5-3b" });
+  const keysRef = useRef({ openrouterKeys: [], aiProvider: "cloud", localLlmModel: "qwen3-8b" });
   const runRef = useRef(null);
   // When set, generation builds ONE combined note from these recordings
   // instead of the live single transcript: { label, recordings: [...] }.
   const folderSourceRef = useRef(null);
+  // Free-form notes written during the session ride along to every run.
+  const draftRef = useRef("");
 
   transcriptRef.current = transcript;
+  draftRef.current = noteDraft || "";
   keysRef.current = {
     openrouterKeys: [],
     aiProvider: settings?.aiProvider || "cloud",
-    localLlmModel: settings?.localLlmModel || "qwen2.5-3b",
+    localLlmModel: settings?.localLlmModel || "qwen3-8b",
   };
 
   const run = useCallback(async () => {
@@ -66,7 +72,7 @@ export default function useAutoNotes(transcript, isTranscribing) {
       return;
     }
     const folderSource = folderSourceRef.current;
-    if (!folderSource && transcriptRef.current.length === 0) return;
+    if (!folderSource && transcriptRef.current.length === 0 && !draftRef.current.trim()) return;
 
     busyRef.current = true;
     setIsGenerating(true);
@@ -79,7 +85,7 @@ export default function useAutoNotes(transcript, isTranscribing) {
           })
         : await generateNotes(keysRef.current, transcriptRef.current, (p) => {
             if (aliveRef.current) setProgress(p);
-          });
+          }, draftRef.current);
       if (!aliveRef.current) return;
       const text = typeof result === "string" ? result : result?.text || "";
       setAiNotes(text);
@@ -119,20 +125,51 @@ export default function useAutoNotes(transcript, isTranscribing) {
     // Folder mode: the combined note is generated on demand only — never let
     // the per-recording auto-summary clobber it.
     if (folderSourceRef.current) return;
-    const sig = transcript.map((l) => `${l.time}|${l.text}`).join("\n");
+    // Re-run when the transcript grows OR when AI Configure, the provider or
+    // the local model changes, so edits on the AI Configure page actually
+    // reach the notes immediately.
+    const behaviorSig = JSON.stringify({
+      aiBehavior: settings?.aiBehavior || {},
+      aiProvider: settings?.aiProvider || "cloud",
+      localLlmModel: settings?.localLlmModel || "qwen3-8b",
+      openrouterModel: settings?.openrouterModel || "auto",
+    });
+    const sig =
+      transcript.map((l) => `${l.time}|${l.text}`).join("\n") +
+      `\n--notes--\n${(noteDraft || "").trim()}` +
+      `\n--ai--\n${behaviorSig}`;
     if (sig === lastSigRef.current) return;
     lastSigRef.current = sig;
 
     if (timerRef.current) clearTimeout(timerRef.current);
 
-    if (transcript.length > 0) {
+    if (transcript.length > 0 || (noteDraft || "").trim().length > 0) {
       timerRef.current = setTimeout(() => run(), DEBOUNCE_MS);
     }
 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [transcript, run]);
+  }, [transcript, noteDraft, run]);
+
+  // Point the panel at one recording's saved notes. Called whenever the open
+  // recording changes: without it the previous recording's notes, "Updated …"
+  // stamp and model label stayed on screen for the next one, including a brand
+  // new empty recording that had no notes at all.
+  const loadRecordingNotes = useCallback((rec) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    folderSourceRef.current = null;
+    lastSigRef.current = "";
+    busyRef.current = false;
+    rerunRef.current = false;
+    setNotesMode("recording");
+    setAiNotes(rec?.aiNotes || "");
+    setNotesProvider(rec?.aiNotes ? rec?.aiNotesProvider || "" : "");
+    setLastUpdated(rec?.aiNotes ? rec?.aiNotesUpdatedAt || null : null);
+    setError("");
+    setProgress(null);
+    setIsGenerating(false);
+  }, []);
 
   // Kick off ONE combined note for a whole subproject. recordings: array of
   // { label, transcript, notes, aiNotes }.
@@ -161,6 +198,7 @@ export default function useAutoNotes(transcript, isTranscribing) {
     notesProvider,
     error,
     notesMode,
+    loadRecordingNotes,
     startFolderNotes,
     clearFolderNotes,
     regenerate: () => {
