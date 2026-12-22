@@ -42,14 +42,15 @@ const NAV_ITEMS = [
   { id: "settings", icon: IconTune, label: "Settings" },
 ];
 
-// Brand mark: crisp monochrome waveform glyph.
+// Finalized colored Ovio brand mark (lime half-pill + waveform bars).
 function Logomark({ size = 18 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" aria-hidden>
-      <rect x="2" y="7" width="2.4" height="6" rx="0.8" fill="currentColor" opacity="0.72" />
-      <rect x="6.2" y="3.5" width="2.4" height="13" rx="0.8" fill="currentColor" />
-      <rect x="10.4" y="5.8" width="2.4" height="8.4" rx="0.8" fill="currentColor" opacity="0.9" />
-      <rect x="14.6" y="8.2" width="2.4" height="3.6" rx="0.8" fill="currentColor" opacity="0.55" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M4.2 8.2a3.8 3.8 0 0 0 0 7.6V8.2Z" fill="#8BFF1A" />
+      <rect x="6.4" y="6.2" width="3.1" height="11.6" rx="1.55" fill={COLORS.text} />
+      <rect x="11" y="3.2" width="3.1" height="17.6" rx="1.55" fill={COLORS.text} />
+      <rect x="15.6" y="7.1" width="3.1" height="9.8" rx="1.55" fill={COLORS.text} />
+      <rect x="20.2" y="9.1" width="3.1" height="5.8" rx="1.55" fill={COLORS.text} />
     </svg>
   );
 }
@@ -583,7 +584,7 @@ button:focus-visible { outline: 2px solid ${COLORS.text}; outline-offset: 2px; }
                     Ovio
                   </div>
                   <div style={{ fontSize: 10.5, color: COLORS.textTertiary, letterSpacing: "0.01em", whiteSpace: "nowrap" }}>
-                    Local Voice Studio
+                    Offline Meeting Recorder
                   </div>
                 </div>
               )}
@@ -1287,7 +1288,8 @@ function EntranceVeil({ reduced = false }) {
         }
         .ovio-splash-lockup { display: flex; align-items: center; font-family: ${FONT}; font-size: clamp(44px, 7vw, 68px); line-height: 1; }
         .ovio-splash-mark { display: flex; align-items: center; gap: .1em; height: .72em; }
-        .ovio-splash-bar { width: .125em; height: 100%; border-radius: 2px; background: ${COLORS.text}; opacity: 0; transform: scaleY(0); transform-origin: center; animation: ovioSplashBarIn 420ms cubic-bezier(.16,1,.3,1) calc(90ms + var(--ovio-splash-index) * 48ms) both, ovioSplashWave 500ms ease-in-out calc(620ms + var(--ovio-splash-index) * 40ms) both; }
+        .ovio-splash-bar { width: .125em; height: 100%; border-radius: 999px; background: ${COLORS.text}; opacity: 0; transform: scaleY(0); transform-origin: center; animation: ovioSplashBarIn 420ms cubic-bezier(.16,1,.3,1) calc(90ms + var(--ovio-splash-index) * 48ms) both, ovioSplashWave 500ms ease-in-out calc(620ms + var(--ovio-splash-index) * 40ms) both; }
+        .ovio-splash-bar.is-brand { width: .14em; border-radius: 999px 0 0 999px; background: #8BFF1A; }
         .ovio-splash-word { display: flex; overflow: hidden; max-width: 0; margin-left: 0; padding: .08em 0; animation: ovioSplashWordOpen 500ms cubic-bezier(.16,1,.3,1) 700ms forwards; }
         .ovio-splash-letter { display: inline-block; color: ${COLORS.text}; font-size: 1em; font-weight: 720; letter-spacing: -.055em; opacity: 0; transform: translateY(58%); animation: ovioSplashLetterIn 440ms cubic-bezier(.16,1,.3,1) calc(720ms + var(--ovio-splash-index) * 48ms) forwards; }
         @media (prefers-reduced-motion: reduce) {
@@ -1301,7 +1303,7 @@ function EntranceVeil({ reduced = false }) {
           {bars.map((height, index) => (
             <span
               key={height}
-              className="ovio-splash-bar"
+              className={`ovio-splash-bar${index === 0 ? " is-brand" : ""}`}
               style={{ "--ovio-splash-height": height, "--ovio-splash-index": index }}
             />
           ))}
