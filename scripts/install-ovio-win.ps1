@@ -1,4 +1,4 @@
-﻿# Ovio Full Installer for Windows (x64)
+# Ovio Full Installer for Windows (x64)
 # Installs Ovio v1.5.0 + pre-downloads all speech, translation & AI Notes models
 # so the app is 100% ready to use on first launch.
 #
@@ -55,7 +55,7 @@ if (-not (Test-Path $ParakeetPath)) {
   Write-Host "[2/5] Downloading Parakeet-TDT v3 (~2.3 GB)..."
   Invoke-WebRequest -Uri "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/resolve/main/parakeet-tdt-0.6b-v3.nemo" -OutFile $ParakeetPath -UseBasicParsing
 } else {
-  Write-Host "[2/5] Parakeet-TDT v3 already present — skipping."
+  Write-Host "[2/5] Parakeet-TDT v3 already present - skipping."
 }
 
 # 3. Qwen3-ASR 0.6B HF (~1.6 GB)
@@ -94,7 +94,7 @@ if (-not (Test-Path $LlmPath)) {
   Write-Host "[5/5] Downloading AI Notes model ($LlmChoice)..."
   Invoke-WebRequest -Uri $LlmUrl -OutFile $LlmPath -UseBasicParsing
 } else {
-  Write-Host "[5/5] AI Notes model ($LlmChoice) already present — skipping."
+  Write-Host "[5/5] AI Notes model ($LlmChoice) already present - skipping."
 }
 @{ path = $LlmPath } | ConvertTo-Json -Compress | Set-Content -Path (Join-Path $LlmDir "$LlmChoice.json") -Encoding UTF8
 
