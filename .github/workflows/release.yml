@@ -1,6 +1,6 @@
 name: Release
 
-# Builds installers for macOS (arm64 + x64), Windows (x64) and Linux (x64)
+# Builds installers for macOS (arm64 + x64) and Windows (x64)
 # and publishes them to a single GitHub Release.
 #
 # macOS signing / notarization is automatic:
@@ -14,8 +14,6 @@ name: Release
 # Windows builds are unsigned by default (SmartScreen shows a one-time
 # "Windows protected your PC" → More info → Run anyway). Add WIN_CSC_* secrets
 # to sign them and remove that prompt.
-#
-# Linux ships as AppImage (runs anywhere) + .deb (Debian/Ubuntu).
 
 on:
   push:
@@ -158,47 +156,5 @@ jobs:
             gh release create "v$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "Ovio v$TAG" --generate-notes
           gh release upload "v$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" --clobber
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  release-linux:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build renderer (vite)
-        run: npm run build
-
-      - name: Ensure optional bundled-models dir exists
-        run: mkdir -p bundled-models/models
-
-      - name: Build Linux packages
-        run: npx electron-builder --linux --publish never
-
-      - name: Smoke-check the packaged app
-        run: |
-          APP="release/linux-unpacked/resources/app.asar"
-          npx --yes @electron/asar list "$APP" | grep -q "^/dist/index.html$" \
-            || { echo "✖ dist/index.html is NOT in the asar — the app would open blank."; exit 1; }
-          find release/linux-unpacked -name "llama-addon.node" | grep -q "linux-x64" \
-            || { echo "✖ Linux local AI addon is missing."; exit 1; }
-          echo "✔ dist/index.html is packaged."
-
-      - name: Upload Linux artifacts
-        run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          gh release view "v$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "v$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "Ovio v$TAG" --generate-notes
-          gh release upload "v$TAG" release/*.AppImage release/*.deb \
-            --repo "$GITHUB_REPOSITORY" --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

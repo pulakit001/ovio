@@ -1306,6 +1306,7 @@ export default function MacNoteTaker({
   const [activeRecordingId, setActiveRecordingId] = useState(null);
 
   const [creatingProject, setCreatingProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
   const [creatingSubFor, setCreatingSubFor] = useState(null);
   const [confirmState, setConfirmState] = useState(null); // { title, message, onConfirm }
 
@@ -1440,6 +1441,17 @@ export default function MacNoteTaker({
     // Project-level jump from a Dashboard card: open the drawer and land on
     // the folder with the freshest recording so the stage shows real content.
     const project = projects.find((p) => p.id === navProjectId);
+    if (project && !(project.subprojects || []).length) {
+      // Older projects (or ones created without a folder) have no subfolder
+      // yet, so there was nowhere to put recordings. Give them one now.
+      const sid = genId();
+      setProjects((prev) =>
+        prev.map((p) => (p.id === project.id ? { ...p, subprojects: [{ id: sid, name: p.name || "General" }] } : p))
+      );
+      setExpanded((prev) => ({ ...prev, [project.id]: true }));
+      setSelectedSubprojectId(sid);
+      return;
+    }
     const latestSub = (project?.subprojects || [])
       .map((sub) => ({
         id: sub.id,
@@ -1451,6 +1463,27 @@ export default function MacNoteTaker({
     // updates must not yank the user back to another folder.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navProjectId, navSubprojectId]);
+
+  // Auto-open the folder with the newest recording when the Recorder is opened
+  // with no destination. Layouts that hide the folder list (Console, Focus,
+  // Split, Cinema) otherwise land on an empty "Choose a recording folder" card
+  // even when the library has recordings.
+  useEffect(() => {
+    if (selectedSubprojectId || activeRecordingId || navProjectId || creatingProject) return;
+    const candidates = [];
+    for (const project of projects || []) {
+      for (const sub of project.subprojects || []) {
+        const recs = recordingsBySub?.[sub.id] || [];
+        const latest = recs.reduce((max, rec) => Math.max(max, rec.createdAt || 0), 0);
+        candidates.push({ pid: project.id, sid: sub.id, latest, count: recs.length });
+      }
+    }
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => (b.latest - a.latest) || (b.count - a.count));
+    const pick = candidates[0];
+    if (pick?.sid) selectSubproject(pick.pid, pick.sid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects, recordingsBySub, selectedSubprojectId, activeRecordingId, navProjectId, creatingProject]);
 
   useEffect(() => {
     if (navRecordingId && selectedSubprojectId) {
@@ -1994,10 +2027,17 @@ export default function MacNoteTaker({
   }, [aiInput, aiLoading, aiMessages, transcript, aiNotes, settings, getActiveOpenRouterKeys, askScope, allRecordings]);
 
   const addProject = (name) => {
+    const clean = String(name || "").trim();
+    if (!clean) { setCreatingProject(false); setNewProjectName(""); return; }
     const id = genId();
-    setProjects((prev) => [...prev, { id, name, subprojects: [] }]);
+    const subId = genId();
+    // A new project gets one folder right away and opens it, so recording can
+    // start at once instead of leaving the user on an empty placeholder.
+    setProjects((prev) => [...prev, { id, name: clean, subprojects: [{ id: subId, name: clean }] }]);
     setExpanded((prev) => ({ ...prev, [id]: true }));
     setCreatingProject(false);
+    setNewProjectName("");
+    selectSubproject(id, subId);
   };
 
   const addSubprojectLocal = (projectId, name) => {
@@ -2336,6 +2376,30 @@ export default function MacNoteTaker({
                 ? (currentProject.name === currentSubproject.name ? currentProject.name : `${currentProject.name} / ${currentSubproject.name}`)
                 : "Recorder Studio"}
             </div>
+            {!sidebarVisible && (
+              <select
+                value={selectedSubprojectId || ""}
+                onChange={(e) => {
+                  const [pid, sid] = String(e.target.value || "").split("::");
+                  if (pid && sid) selectSubproject(pid, sid);
+                }}
+                title="Switch folder"
+                aria-label="Switch folder"
+                style={{
+                  height: 30, maxWidth: 280, padding: "0 8px",
+                  border: `1px solid ${COLORS.border}`, borderRadius: 7,
+                  background: COLORS.surfaceWell, color: COLORS.text,
+                  fontSize: 12, fontFamily: "inherit", outline: "none", cursor: "pointer",
+                }}
+              >
+                {!selectedSubprojectId && <option value="">Switch folder…</option>}
+                {(projects || []).flatMap((p) => (p.subprojects || []).map((s) => (
+                  <option key={s.id} value={`${p.id}::${s.id}`}>
+                    {p.id === GENERAL_PROJECT_ID ? "General Folder" : (p.name === s.name ? p.name : `${p.name} / ${s.name}`)}
+                  </option>
+                )))}
+              </select>
+            )}
             <div style={{ flex: 1 }} />
           </>
         )}
@@ -2497,7 +2561,7 @@ export default function MacNoteTaker({
                 ))}
               </div>
             )}
-            {creatingProject && (
+            {creatingProject && sidebarVisible && (
               <div style={{ animation: "ovioFadeUp 220ms ease both" }}>
                 <InlineCreateRow placeholder="Project name" indent={8} onConfirm={addProject} onCancel={() => setCreatingProject(false)} />
               </div>
@@ -2523,42 +2587,92 @@ export default function MacNoteTaker({
               gap: 12,
               textAlign: "center",
             }}>
-              <div style={{
-                width: 48, height: 48, borderRadius: "var(--ovio-radius-tile, 10px)",
-                background: COLORS.surfaceWell, border: `1px solid ${COLORS.border}`,
-                color: COLORS.text, display: "flex", alignItems: "center", justifyContent: "center",
-                marginBottom: 4,
-              }}>
-                <Mic size={20} />
-              </div>
-              <div style={{ fontSize: 18, fontWeight: 620, color: COLORS.text, letterSpacing: "-0.02em" }}>
-                Choose a recording folder
-              </div>
-              <div style={{ color: COLORS.textSecondary, lineHeight: 1.55, fontSize: 13, maxWidth: 340 }}>
-                Pick a folder from the left explorer, jump straight into General Folder, or create a new project.
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                <button
-                  onClick={() => selectSubproject(GENERAL_PROJECT_ID, GENERAL_SUB_ID)}
-                  style={{
-                    display: "inline-flex", alignItems: "center", gap: 6,
-                    background: COLORS.surfaceWell, color: COLORS.text, border: `1px solid ${COLORS.borderStrong}`,
-                    fontWeight: 580, fontSize: 12.5, borderRadius: "var(--ovio-radius-chip, 8px)", padding: "8px 14px", cursor: "pointer",
-                  }}
-                >
-                  <Inbox size={13} color={COLORS.textSecondary} /> Open General Folder
-                </button>
-                <button
-                  onClick={() => setCreatingProject(true)}
-                  style={{
-                    display: "inline-flex", alignItems: "center", gap: 6,
-                    background: CTA.bg, color: CTA.fg, border: "none", fontWeight: 600,
-                    fontSize: 12.5, borderRadius: 9, padding: "8px 15px", cursor: "pointer",
-                  }}
-                >
-                  <Plus size={14} /> New project
-                </button>
-              </div>
+              {creatingProject && !sidebarVisible ? (
+                <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 10, marginTop: 2 }}>
+                  <div style={{ fontSize: 16, fontWeight: 620, color: COLORS.text, letterSpacing: "-0.02em" }}>
+                    Name your new project
+                  </div>
+                  <input
+                    autoFocus
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") { e.preventDefault(); addProject(newProjectName); }
+                      if (e.key === "Escape") { setCreatingProject(false); setNewProjectName(""); }
+                    }}
+                    placeholder="Project name…"
+                    maxLength={60}
+                    aria-label="New project name"
+                    style={{
+                      width: "100%", height: 36, padding: "0 11px",
+                      border: `1px solid ${COLORS.borderStrong}`, borderRadius: 9,
+                      background: COLORS.surfaceWell, color: COLORS.text,
+                      fontSize: 13, fontFamily: FONT, outline: "none",
+                    }}
+                  />
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "center" }}>
+                    <button
+                      onClick={() => addProject(newProjectName)}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 6,
+                        background: CTA.bg, color: CTA.fg, border: "none", fontWeight: 600,
+                        fontSize: 12.5, borderRadius: 9, padding: "8px 15px", cursor: "pointer",
+                      }}
+                    >
+                      <Plus size={14} /> Create project
+                    </button>
+                    <button
+                      onClick={() => { setCreatingProject(false); setNewProjectName(""); }}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 6,
+                        background: COLORS.surfaceWell, color: COLORS.text, border: `1px solid ${COLORS.borderStrong}`,
+                        fontWeight: 580, fontSize: 12.5, borderRadius: 9, padding: "8px 14px", cursor: "pointer",
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div style={{
+                    width: 48, height: 48, borderRadius: "var(--ovio-radius-tile, 10px)",
+                    background: COLORS.surfaceWell, border: `1px solid ${COLORS.border}`,
+                    color: COLORS.text, display: "flex", alignItems: "center", justifyContent: "center",
+                    marginBottom: 4,
+                  }}>
+                    <Mic size={20} />
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 620, color: COLORS.text, letterSpacing: "-0.02em" }}>
+                    Choose a recording folder
+                  </div>
+                  <div style={{ color: COLORS.textSecondary, lineHeight: 1.55, fontSize: 13, maxWidth: 340 }}>
+                    Pick a folder from the left explorer, jump straight into General Folder, or create a new project.
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                    <button
+                      onClick={() => selectSubproject(GENERAL_PROJECT_ID, GENERAL_SUB_ID)}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 6,
+                        background: COLORS.surfaceWell, color: COLORS.text, border: `1px solid ${COLORS.borderStrong}`,
+                        fontWeight: 580, fontSize: 12.5, borderRadius: "var(--ovio-radius-chip, 8px)", padding: "8px 14px", cursor: "pointer",
+                      }}
+                    >
+                      <Inbox size={13} color={COLORS.textSecondary} /> Open General Folder
+                    </button>
+                    <button
+                      onClick={() => setCreatingProject(true)}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 6,
+                        background: CTA.bg, color: CTA.fg, border: "none", fontWeight: 600,
+                        fontSize: 12.5, borderRadius: 9, padding: "8px 15px", cursor: "pointer",
+                      }}
+                    >
+                      <Plus size={14} /> New project
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         ) : folderNotesOpen ? (

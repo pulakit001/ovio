@@ -675,6 +675,14 @@ export default function Settings({ onNavigate, projects = [], section: controlle
                           <span style={{ color: COLORS.textTertiary }}> · one-time, engine + model</span>
                         </div>
                       )}
+                      {pkSelected && engineError && pk?.engine?.error && (
+                        <div style={{
+                          fontSize: 10.5, color: COLORS.red, padding: "0 2px",
+                          lineHeight: 1.5, wordBreak: "break-word",
+                        }}>
+                          {pk.engine.error}
+                        </div>
+                      )}
                       {downloading && (
                         <div style={{ height: 3, borderRadius: 2, background: COLORS.border, overflow: "hidden" }}>
                           <div style={{ height: "100%", width: `${progress}%`, background: COLORS.text }} />

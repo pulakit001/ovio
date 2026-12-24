@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ovio Full Installer for macOS (Apple Silicon & Intel)
-# Installs Ovio v1.5.0 + pre-downloads all speech, translation & AI Notes models
+# Installs Ovio v1.5.1 + pre-downloads all speech, translation & AI Notes models
 # so the app is 100% ready to use on first launch.
 #
 # Usage:
@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-VERSION="${OVIO_VERSION:-1.5.0}"
+VERSION="${OVIO_VERSION:-1.5.1}"
 ARCH="$(uname -m)"
 if [ "$ARCH" = "arm64" ]; then
   DMG_NAME="Ovio-mac-arm64.dmg"

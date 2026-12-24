@@ -36,7 +36,12 @@ const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
+const IS_WIN = process.platform === "win32";
 const IS_MAC_ARM = process.platform === "darwin" && process.arch === "arm64";
+
+// Official Python installer for Windows, used only when no Python is found.
+const PYTHON_WIN_VERSION = "3.12.10";
+const PYTHON_WIN_URL = `https://www.python.org/ftp/python/${PYTHON_WIN_VERSION}/python-${PYTHON_WIN_VERSION}-amd64.exe`;
 
 // ---------------------------------------------------------------------------
 // Model registry
@@ -153,7 +158,9 @@ const ENGINE_PACKAGES = {
 function packagesFor(kind) {
   return [...(ENGINE_PACKAGES[kind] || []), ...ENGINE_PACKAGES.shared];
 }
-const PYTHON_MIN = [3, 10];
+// NeMo 3.x (the Parakeet runtime) needs Python >= 3.12; torch wheels exist for
+// 3.12 and 3.13 on every OS, so those two are the supported versions.
+const PYTHON_MIN = [3, 12];
 const PYTHON_MAX = [3, 13];
 
 // Dev/test mode: PARAKEET_STUB=1 makes the manager pretend the engine and
@@ -223,10 +230,23 @@ function venvDir() {
   return path.join(baseDir(), "venv");
 }
 function venvPython() {
-  return path.join(venvDir(), process.platform === "win32" ? "Scripts\\python.exe" : "bin/python");
+  return IS_WIN ? path.join(venvDir(), "Scripts", "python.exe") : path.join(venvDir(), "bin", "python");
 }
-function venvPip() {
-  return path.join(venvDir(), process.platform === "win32" ? "Scripts\\pip.exe" : "bin/pip");
+// Always run pip as `python -m pip`. On Windows a running pip.exe cannot
+// replace itself during `pip install --upgrade pip` (WinError 5), and that
+// single failure made every engine install end in "Engine error".
+function venvPipArgs(...args) {
+  return ["-m", "pip", ...args];
+}
+// UTF-8 for every Python child: Windows otherwise prints in cp1252 and log
+// lines with model names or symbols crash the pipe reader.
+function pythonEnv(extra = {}) {
+  return {
+    ...process.env,
+    PYTHONUTF8: "1",
+    PYTHONIOENCODING: "utf-8",
+    ...extra,
+  };
 }
 function markerFile() {
   return path.join(venvDir(), ".ovio-engine");
@@ -378,17 +398,24 @@ function setActiveModel(id) {
 // ---------------------------------------------------------------------------
 
 function execFile(bin, args, opts = {}) {
+  const { onOut, onErr, ...spawnOpts } = opts;
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { env: { ...process.env }, ...opts });
+    const child = spawn(bin, args, {
+      env: pythonEnv(),
+      windowsHide: true,
+      ...spawnOpts,
+    });
+    const handleOut = onOut;
+    const handleErr = onErr;
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => {
       out += d;
-      if (opts.onOut) opts.onOut(d);
+      if (handleOut) handleOut(d);
     });
     child.stderr.on("data", (d) => {
       err += d;
-      if (opts.onErr) opts.onErr(d);
+      if (handleErr) handleErr(d);
     });
     child.on("error", reject);
     child.on("exit", (code) => {
@@ -399,35 +426,86 @@ function execFile(bin, args, opts = {}) {
 }
 
 async function findPython() {
-  const candidates = [
-    process.env.PARAKEET_PYTHON,
-    path.join(process.env.HOME || "", ".local/bin/python3.12"),
-    path.join(process.env.HOME || "", ".local/bin/python3.11"),
-    "/opt/homebrew/bin/python3.12",
-    "/opt/homebrew/bin/python3.11",
-    "/opt/homebrew/bin/python3.13",
-    "/usr/local/bin/python3.12",
-    "/usr/local/bin/python3.11",
-    "/usr/bin/python3",
-    "python3.12",
-    "python3.11",
-    "python3.10",
-    "python3",
-    "python",
-  ].filter(Boolean);
-  for (const bin of candidates) {
+  const home = process.env.HOME || process.env.USERPROFILE || "";
+  const list = [];
+  const add = (bin, pre = []) => { if (bin) list.push({ bin, pre }); };
+  add(process.env.PARAKEET_PYTHON);
+  if (IS_WIN) {
+    const local = process.env.LOCALAPPDATA || "";
+    const pf = process.env.ProgramFiles || "C:\\Program Files";
+    for (const v of ["3.12", "3.13"]) {
+      const n = v.replace(".", "");
+      // `py` is the launcher installed by python.org builds. It finds Python
+      // even when PATH was not updated, which is the normal Windows case.
+      add("py", [`-${v}`]);
+      if (local) add(path.join(local, "Programs", "Python", `Python${n}`, "python.exe"));
+      add(path.join(pf, `Python${n}`, "python.exe"));
+      add(`C:\\Python${n}\\python.exe`);
+    }
+    add("py", ["-3"]);
+    add("python");
+    add("python3");
+  } else {
+    add(path.join(home, ".local/bin/python3.12"));
+    add(path.join(home, ".local/bin/python3.13"));
+    add("/opt/homebrew/bin/python3.12");
+    add("/opt/homebrew/bin/python3.13");
+    add("/usr/local/bin/python3.12");
+    add("/usr/local/bin/python3.13");
+    add("/usr/bin/python3");
+    add("python3.12");
+    add("python3.13");
+    add("python3");
+    add("python");
+  }
+  for (const { bin, pre } of list) {
     try {
-      const { out } = await execFile(bin, ["-c", "import sys; print('%d.%d' % sys.version_info[:2])"], { timeout: 15000 });
-      const [maj, min] = out.trim().split(".").map((n) => parseInt(n, 10));
+      const { out } = await execFile(bin, [
+        ...pre, "-c",
+        "import sys; print('%d.%d' % sys.version_info[:2]); print(sys.executable)",
+      ], { timeout: 15000 });
+      const [ver, exe] = out.trim().split(/\r?\n/);
+      // The Microsoft Store stub sits in Microsoft\WindowsApps and does
+      // nothing when called from a script. Skip it and look further.
+      if (IS_WIN && exe && /\\Microsoft\\WindowsApps\\python/i.test(exe)) {
+        pushLog(`skipping ${bin}: Microsoft Store placeholder, not a real Python`);
+        continue;
+      }
+      const [maj, min] = String(ver || "").trim().split(".").map((n) => parseInt(n, 10));
       if (maj > PYTHON_MIN[0] || (maj === PYTHON_MIN[0] && min >= PYTHON_MIN[1])) {
         if (maj < PYTHON_MAX[0] || (maj === PYTHON_MAX[0] && min <= PYTHON_MAX[1])) {
-          return { bin, version: `${maj}.${min}` };
+          return { bin, pre, version: `${maj}.${min}` };
         }
       }
-      pushLog(`skipping ${bin}: Python ${maj}.${min} (need >= 3.10, <= 3.13 for NeMo)`);
+      pushLog(`skipping ${bin}: Python ${maj}.${min} (need ${PYTHON_MIN.join(".")} to ${PYTHON_MAX.join(".")} for NeMo)`);
     } catch {}
   }
   return null;
+}
+
+// One-press setup on a fresh Windows PC: fetch the official Python 3.12
+// installer and install it for the current user (no admin prompt, no PATH
+// edit needed because findPython checks the per-user install folder).
+async function installPythonForWindows() {
+  pushLog(`Python 3.12 not found - downloading Python ${PYTHON_WIN_VERSION} from python.org...`);
+  const res = await net.fetch(PYTHON_WIN_URL);
+  if (!res.ok) throw new Error(`could not download Python (HTTP ${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const setup = path.join(app.getPath("temp"), `ovio-python-${PYTHON_WIN_VERSION}-amd64.exe`);
+  fs.writeFileSync(setup, buf);
+  try {
+    pushLog("installing Python 3.12 for this user...");
+    try {
+      await execFile(setup, [
+        "/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_test=0", "Shortcuts=0",
+      ], { timeout: 900000 });
+    } catch (err) {
+      // 3010 means "installed, reboot recommended" - the install worked.
+      if (!/code 3010/.test(err.message)) throw err;
+    }
+  } finally {
+    try { fs.unlinkSync(setup); } catch {}
+  }
 }
 
 // Install the Python packages for one or more engine families. Each family
@@ -457,26 +535,36 @@ async function installKinds(kinds) {
     pushLog("— local STT engine install started —");
     emit("engine-installing");
     try {
-      const py = await findPython();
+      let py = await findPython();
+      if (!py && IS_WIN) {
+        try {
+          await installPythonForWindows();
+          py = await findPython();
+        } catch (err) {
+          pushLog(`automatic Python install failed: ${err.message}`);
+        }
+      }
       if (!py) {
         throw new Error(
-          "No suitable Python found. Ovio needs Python 3.10 to 3.13. Install it from python.org (or 'brew install python@3.12' on macOS), then retry."
+          IS_WIN
+            ? 'No suitable Python found. Ovio needs 64-bit Python 3.12. Install it from python.org (tick "Add python.exe to PATH"), then press Try again.'
+            : "No suitable Python found. Ovio needs Python 3.12 or 3.13. Install it from python.org (or 'brew install python@3.12' on macOS), then retry."
         );
       }
-      pushLog(`using Python ${py.version} at ${py.bin}`);
+      pushLog(`using Python ${py.version} at ${py.bin}${py.pre && py.pre.length ? " " + py.pre.join(" ") : ""}`);
 
       fs.mkdirSync(baseDir(), { recursive: true });
       if (!fs.existsSync(venvPython())) {
         engine.step = "venv";
         emit("engine-step");
         pushLog("creating virtualenv…");
-        await execFile(py.bin, ["-m", "venv", venvDir()], { onOut: pushLog, onErr: pushLog });
+        await execFile(py.bin, [...(py.pre || []), "-m", "venv", venvDir()], { onOut: pushLog, onErr: pushLog });
       }
 
       engine.step = "pip";
       emit("engine-step");
       pushLog("upgrading pip…");
-      await execFile(venvPip(), ["install", "--upgrade", "pip", "wheel", "setuptools"], {
+      await execFile(venvPython(), venvPipArgs("install", "--upgrade", "pip", "wheel", "setuptools"), {
         onOut: pushLog,
         onErr: pushLog,
       });
@@ -490,7 +578,7 @@ async function installKinds(kinds) {
         if ((have[kind] || 0) >= ENGINE_VERSION[kind]) continue;
         const packages = packagesFor(kind);
         pushLog(`installing ${packages.join(" ")}${kind === "nemo" ? " — this can take 5–15 minutes" : " — this can take a minute"}…`);
-        await execFile(venvPip(), ["install", "-U", ...packages], {
+        await execFile(venvPython(), venvPipArgs("install", "-U", ...packages), {
           onOut: pushLog,
           onErr: pushLog,
         });
@@ -563,7 +651,8 @@ function downloadRepoTo(key, def, dest) {
     const args = [serverScript(), "--download-repo", def.repo, "--download-dir", dest];
     if (Array.isArray(def.include) && def.include.length) args.push("--include", def.include.join(","));
     const child = spawn(venvPython(), args, {
-      env: { ...process.env, PYTHONUNBUFFERED: "1" },
+      env: pythonEnv({ PYTHONUNBUFFERED: "1" }),
+      windowsHide: true,
     });
     let buffer = "";
     let tail = "";
@@ -778,7 +867,7 @@ function ensureServer(modelId = activeModelId) {
       }
     }
     pushLog(`starting sidecar for ${def.title}: ${path.basename(venvPython())} ${path.basename(serverScript())}${STUB_MODE ? " (stub)" : ""}`);
-    const spawnEnv = { ...process.env, PYTHONUNBUFFERED: "1", OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || "4" };
+    const spawnEnv = pythonEnv({ PYTHONUNBUFFERED: "1", OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || "4" });
     if (STUB_MODE) spawnEnv.PARAKEET_STUB = "1";
     const py = STUB_MODE ? (process.env.PARAKEET_PYTHON || "python3") : venvPython();
     let proc;
@@ -786,6 +875,7 @@ function ensureServer(modelId = activeModelId) {
       proc = spawn(py, args, {
         stdio: ["ignore", "pipe", "pipe"],
         env: spawnEnv,
+        windowsHide: true,
       });
     } catch (err) {
       reject(err);
@@ -906,7 +996,8 @@ function ensureTranslateWorker() {
         "--nllb-path", resolvedTranslationPath("hi-en"),
       ], {
         stdio: ["pipe", "pipe", "pipe"],
-        env: { ...process.env, PYTHONUNBUFFERED: "1", TOKENIZERS_PARALLELISM: "false" },
+        env: pythonEnv({ PYTHONUNBUFFERED: "1", TOKENIZERS_PARALLELISM: "false" }),
+        windowsHide: true,
       });
     } catch (err) {
       translate.starting = null;

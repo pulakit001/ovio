@@ -1,5 +1,5 @@
 # Ovio Full Installer for Windows (x64)
-# Installs Ovio v1.5.0 + pre-downloads all speech, translation & AI Notes models
+# Installs Ovio v1.5.1 + pre-downloads all speech, translation & AI Notes models
 # so the app is 100% ready to use on first launch.
 #
 # Usage (PowerShell):
@@ -9,7 +9,7 @@
 
 $ErrorActionPreference = "Stop"
 
-$Version = if ($env:OVIO_VERSION) { $env:OVIO_VERSION } else { "1.5.0" }
+$Version = if ($env:OVIO_VERSION) { $env:OVIO_VERSION } else { "1.5.1" }
 $LlmChoice = if ($env:OVIO_LLM) { $env:OVIO_LLM } else { "qwen3-8b" }
 
 $AppData = Join-Path $env:APPDATA "ovio"
@@ -18,6 +18,33 @@ $LlmDir = Join-Path $AppData "local-llm-models"
 New-Item -ItemType Directory -Force -Path $ModelsDir, $LlmDir | Out-Null
 
 Write-Host "=== Ovio v$Version Full Setup (Windows x64) ===" -ForegroundColor Cyan
+
+# 0. Python 3.12 (the local transcription engine runs inside a Python env)
+function Find-OvioPython {
+  $checks = @(
+    @("py", @("-3.12")),
+    @("py", @("-3.13")),
+    @((Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"), @()),
+    @((Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"), @())
+  )
+  foreach ($check in $checks) {
+    $bin = $check[0]
+    $pre = @($check[1])
+    try {
+      $ver = & $bin @($pre + @("-c", "import sys; print('%d.%d' % sys.version_info[:2])")) 2>$null
+      if ("$ver".Trim() -match '^3\.1[23]$') { return $true }
+    } catch {}
+  }
+  return $false
+}
+if (-not (Find-OvioPython)) {
+  Write-Host "[0/5] Installing Python 3.12..."
+  $PyInstaller = Join-Path $env:TEMP "python-3.12.10-amd64.exe"
+  Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe" -OutFile $PyInstaller -UseBasicParsing
+  Start-Process -FilePath $PyInstaller -ArgumentList "/quiet","InstallAllUsers=0","PrependPath=1","Include_test=0","Shortcuts=0" -Wait
+} else {
+  Write-Host "[0/5] Python 3.12 already present - skipping."
+}
 
 # 1. Download & launch Ovio-Setup.exe
 $Installer = Join-Path $env:TEMP "Ovio-Setup-$Version.exe"

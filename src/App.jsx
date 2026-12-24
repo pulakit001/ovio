@@ -450,9 +450,10 @@ function AppShell() {
     setSidebarNewProject(false);
     if (!clean) return;
     const id = genId();
-    setProjects((prev) => [...prev, { id, name: clean, subprojects: [] }]);
+    const subId = genId();
+    setProjects((prev) => [...prev, { id, name: clean, subprojects: [{ id: subId, name: clean }] }]);
     setNavProjectId(id);
-    setNavSubprojectId(null);
+    setNavSubprojectId(subId);
     setNavRecordingId(null);
     openRecorder();
   };
@@ -1106,7 +1107,8 @@ button:focus-visible { outline: 2px solid ${COLORS.text}; outline-offset: 2px; }
                 onCreateProject={(name) => {
                   const clean = String(name || "").trim();
                   if (!clean) return;
-                  setProjects((prev) => [...prev, { id: genId(), name: clean, subprojects: [] }]);
+                  const id = genId();
+                  setProjects((prev) => [...prev, { id, name: clean, subprojects: [{ id: genId(), name: clean }] }]);
                 }}
                 onStyleProject={(pid, patch) => {
                   const current = settings?.customization || {};

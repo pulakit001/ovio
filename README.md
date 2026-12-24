@@ -12,7 +12,7 @@ On your own laptop. No account, no cloud.
 [![Downloads](https://img.shields.io/github/downloads/pulakit001/ovio/total?style=flat&labelColor=111111&color=C6F55F)](https://github.com/pulakit001/ovio/releases)
 [![License](https://img.shields.io/github/license/pulakit001/ovio?style=flat&labelColor=111111&color=C6F55F)](LICENSE)
 
-macOS · Windows · Linux
+macOS · Windows
 
 [Website](https://get-ovio.vercel.app)
 
@@ -58,24 +58,11 @@ Mac builds are not notarized yet, so macOS may say it cannot verify Ovio. If tha
 
 Download `Ovio-Setup.exe` and run it. SmartScreen will warn that the installer is not code signed yet. Click **More info**, then **Run anyway**.
 
-### Linux
-
-```bash
-# Debian and Ubuntu
-curl -fLO https://github.com/pulakit001/ovio/releases/latest/download/Ovio-amd64.deb
-sudo apt install ./Ovio-amd64.deb
-
-# Any other distro (needs libfuse2)
-curl -fLO https://github.com/pulakit001/ovio/releases/latest/download/Ovio-x86_64.AppImage
-chmod +x Ovio-x86_64.AppImage
-./Ovio-x86_64.AppImage
-```
-
 ## First run
 
 Ovio downloads its models once. Press the single setup button and it fetches the speech engine and the speech model together.
 
-- You need **Python 3.10 to 3.13**. Ovio builds a private environment from it. On a Mac: `brew install python@3.12`.
+- You need **Python 3.12 or 3.13**. Ovio builds a private environment from it. On Windows, Ovio installs Python 3.12 for you. On a Mac: `brew install python@3.12`.
 - The speech engine is about 2 to 3 GB, the speech model about 2.5 GB.
 - Then pick a notes model below.
 
@@ -91,7 +78,7 @@ It is a big first download, and you only do it once.
 
 Notes export as a PDF, transcripts as text.
 
-The top pill has the four places you need: **Dashboard** for stats, projects and questions across your library, **Recorder** for folders and live capture, **Settings** for theme, models and export, and **Search** for titles, transcripts, notes, projects and vault files. Search is Cmd+K on Mac and Ctrl+K on Windows and Linux.
+The top pill has the four places you need: **Dashboard** for stats, projects and questions across your library, **Recorder** for folders and live capture, **Settings** for theme, models and export, and **Search** for titles, transcripts, notes, projects and vault files. Search is Cmd+K on Mac and Ctrl+K on Windows.
 
 Recordings live in projects, and projects hold folders. The General Folder is the inbox for quick takes.
 

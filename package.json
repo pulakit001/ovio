@@ -1,6 +1,6 @@
 {
   "name": "ovio",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Talk anywhere — real-time transcription & AI notes, local-first",
   "main": "electron/main.cjs",
   "scripts": {
@@ -86,28 +86,6 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Ovio",
       "artifactName": "Ovio-Setup.${ext}"
-    },
-    "linux": {
-      "icon": "build/icons",
-      "category": "AudioVideo",
-      "artifactName": "${productName}-${arch}.${ext}",
-      "maintainer": "Pulakit Bararia <pulakit001@users.noreply.github.com>",
-      "synopsis": "Private, local-first transcription and AI notes",
-      "description": "Real-time transcription, AI notes and a searchable recording library. Local-first, private by default.",
-      "target": [
-        {
-          "target": "AppImage",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
     },
     "directories": {
       "output": "release"
